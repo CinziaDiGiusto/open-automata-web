@@ -6,7 +6,7 @@
 let fail fmt = Printf.ksprintf failwith fmt
 
 (* "Erlang → OA" button: Erlang source -> OA text (see erl_to_oa.ml). *)
-let erl_to_oa (src : string) : string = Erl_to_oa.translate src
+let erl_to_oa (src : string) : string = Erl_to_oa.erl_to_oa src
 
 module Syntax = Oa_syntax
 
