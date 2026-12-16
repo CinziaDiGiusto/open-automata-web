@@ -227,6 +227,25 @@ dlPdf.addEventListener("click", async () => {
 
 // ---------------------------------------------------------------- buttons
 
+// Empties an editor; Ctrl/Cmd+Z in it brings the text back.
+function clearEditor(ed) {
+  ed.pushUndoStop();
+  ed.executeEdits("new", [{ range: ed.getModel().getFullModelRange(), text: "" }]);
+  ed.pushUndoStop();
+}
+
+// New: both editors empty, untitled files, no graph.
+document.getElementById("new").addEventListener("click", () => {
+  clearEditor(panes.erl.editor);
+  clearEditor(panes.oa.editor);
+  setName("erl", "untitled.erl");
+  setName("oa", "untitled.oa");
+  graphZoom.show('<p class="hint">Press “OA → dot” to draw the OA code.</p>');
+  lastDot = lastSvg = "";
+  dlDot.disabled = dlPdf.disabled = true;
+  status("New: both editors cleared (Ctrl/Cmd+Z in an editor undoes it)");
+});
+
 const actions = {
   // Erlang -> OA, into the right editor.
   async b1() {
