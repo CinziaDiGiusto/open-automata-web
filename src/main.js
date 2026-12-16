@@ -3,6 +3,7 @@ import "monaco-editor/features/register.all";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import { Graphviz } from "@hpcc-js/wasm-graphviz";
 import { erlangLanguage, erlangConfig } from "./erlang-lang.js";
+import { initErlangSyntax } from "./erlang-syntax.js";
 import "./style.css";
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
@@ -64,6 +65,14 @@ for (const [key, p] of Object.entries(panes)) {
   p.nameEl.textContent = localStorage.getItem(STORE + key + ":name") ?? (key === "erl" ? "hello.erl" : "hello.oa");
   p.editor.onDidChangeModelContent(() => localStorage.setItem(STORE + key, p.editor.getValue()));
 }
+
+// Erlang syntax errors: squiggles in the left editor, count in the status bar.
+let erlErrors = 0;
+initErlangSyntax(monaco, panes.erl.editor, (n) => {
+  if (n > 0) status(`Erlang: ${n} syntax error${n > 1 ? "s" : ""} (hover the red squiggles)`, "error");
+  else if (erlErrors > 0) status("Erlang: no syntax errors");
+  erlErrors = n;
+});
 
 function setName(key, name) {
   panes[key].nameEl.textContent = name;

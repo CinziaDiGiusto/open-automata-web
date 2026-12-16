@@ -5,7 +5,9 @@ A single web page for working with open automata (OA):
 - **left editor:** Erlang code;
 - **right editor:** OA code.
 
-Each editor can **Load** a local file and **Save** its contents back to disk. Both editors are also kept in the browser's local storage, so a reload loses nothing.
+Each editor can **Load** a local file and **Save** its contents back to disk.
+
+The Erlang editor marks syntax errors with red squiggles as you type; hovering one shows its message. Parsing is done in the browser by [tree-sitter-erlang](https://github.com/WhatsApp/tree-sitter-erlang), the grammar used by the Erlang Language Platform, compiled to wasm. Both editors are also kept in the browser's local storage, so a reload loses nothing.
 
 The buttons call OCaml functions, compiled to WebAssembly with [wasm_of_ocaml](https://github.com/ocsigen/js_of_ocaml) and run in the browser:
 
@@ -118,6 +120,8 @@ Each CI run also uploads a Linux build of `oatool` as a workflow artifact, on th
 | `ocaml/bin/oatool.ml` | the command line |
 | `ocaml/test/` | unit tests (`test_core.ml`) and the `oatool` cram test (`oatool.t`). After a stub changes, `dune test` shows the difference and `dune promote` accepts it |
 | `index.html`, `src/main.js`, `src/style.css` | the page |
+| `src/erlang-syntax.js` | Erlang syntax errors. It reports tree-sitter's `ERROR` and `MISSING` nodes, plus its own check of the `;` and `.` that end function clauses, because the grammar accepts those loosely |
+| `src/assets/tree-sitter-erlang.wasm` | the compiled Erlang grammar, committed; see [Rebuilding the Erlang grammar](#rebuilding-the-erlang-grammar) |
 | `src/erlang-lang.js` | Erlang syntax highlighting. An OA highlighter can be added the same way once the format is fixed |
 
 Adding an operation takes four changes:
@@ -126,6 +130,19 @@ Adding an operation takes four changes:
 2. a method in `oa_web.ml`;
 3. a button in `index.html` with its handler in `actions` in `src/main.js`;
 4. optionally, an option in `oatool.ml`.
+
+## Rebuilding the Erlang grammar
+
+`src/assets/tree-sitter-erlang.wasm` is built from WhatsApp's grammar and committed, so a normal build does not need the tree-sitter tools. The version it was built from is recorded in `src/assets/tree-sitter-erlang.VERSION`. To update it:
+
+```sh
+scripts/build-erlang-grammar.sh            # default tag, 0.23.0
+scripts/build-erlang-grammar.sh 0.24.0     # another tag of github.com/WhatsApp/tree-sitter-erlang
+```
+
+The script uses `tree-sitter-cli`, which downloads its own wasm compiler the first time (about 170 MB, cached in `~/.cache/tree-sitter`). Keep the CLI version in the script equal to the `web-tree-sitter` version in `package.json`.
+
+Do **not** install the npm package called `tree-sitter-erlang`: it is a security placeholder, not the grammar.
 
 ## Deployment
 
