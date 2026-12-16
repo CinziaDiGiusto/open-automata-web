@@ -1,5 +1,5 @@
 (* The operations behind the buttons of the page and the steps of oatool.
-   erl_to_oa and oa_to_cadp are still STUBS; the OA format is in
+   erl_to_oa is still a STUB; the OA format is in
    oa_syntax.ml (see help/OA-format.md). Every function takes and returns text; on an error it
    raises [Failure msg] (use [fail]). *)
 
@@ -140,16 +140,43 @@ let oa_check (oa : string) : diagnostic list =
       })
     (Syntax.read oa).diags
 
-(* "Export CADP" button: OA text -> CADP (LNT) text. *)
+(* The automaton that "Export CADP" writes: the last composition of the
+   file, or the only automaton when there is no composition. *)
+let exported (f : Syntax.file) : Syntax.oa =
+  let composite ((b : Syntax.block), _) = match b.body with `Composite _ -> true | `Explicit _ -> false in
+  match List.rev (List.filter composite f.automata) with
+  | (_, a) :: _ -> a
+  | [] -> (
+      match f.automata with
+      | [ (_, a) ] -> a
+      | [] -> fail "the OA text defines no automaton (start with `oa NAME`)"
+      | _ -> fail "several automata and no composition: add a composition `oa X = M[S/k, ...]` to say what to export")
+
+(* A label of the AUT format: unquoted if it is [A-Za-z][A-Za-z0-9_]*,
+   quoted otherwise. OA names never contain '"' nor non-ASCII characters. *)
+let aut_label s =
+  let plain =
+    s <> ""
+    && (match s.[0] with 'A' .. 'Z' | 'a' .. 'z' -> true | _ -> false)
+    && String.for_all (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false) s
+  in
+  if plain then s else "\"" ^ s ^ "\""
+
+(* "Export CADP" button: OA text -> CADP AUT text (https://cadp.inria.fr/man/aut.html).
+   The exported automaton is composed (Syntax.read does it); its initial state
+   is 0, final states are dropped (AUT has none), and a label is the emitted
+   action, preceded by the hole map when the automaton still has holes. *)
 let oa_to_cadp (oa : string) : string =
-  if String.trim oa = "" then fail "the OA text is empty";
-  let body = String.concat "\n" (List.map (fun l -> "   -- " ^ l) (lines oa)) in
-  Printf.sprintf
-    "module OA is\n\n\
-     -- CADP export (stub); original OA text:\n\
-     %s\n\n\
-     process MAIN [] is\n\
-    \   null\n\
-     end process\n\n\
-     end module\n"
-    body
+  let a = exported (read_oa oa) in
+  let states = a.init :: List.filter (fun s -> s <> a.init) a.states in
+  let num = Hashtbl.create 64 in
+  List.iteri (fun i s -> Hashtbl.replace num s i) states;
+  let b = Buffer.create 1024 in
+  Printf.bprintf b "des (0, %d, %d)\n" (List.length a.trans) (List.length states);
+  List.iter
+    (fun (t : Syntax.trans) ->
+      Printf.bprintf b "(%d, %s, %d)\n" (Hashtbl.find num t.src)
+        (aut_label (Syntax.string_of_label t.lbl))
+        (Hashtbl.find num t.dst))
+    a.trans;
+  Buffer.contents b

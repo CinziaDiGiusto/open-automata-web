@@ -17,7 +17,11 @@ val oa_compose : string -> string
     part). Text without compositions is returned unchanged. *)
 
 val oa_to_cadp : string -> string
-(** "Export CADP" button / [--cadp]: OA text to CADP (LNT) text (stub). *)
+(** "Export CADP" button / [--cadp]: OA text to the CADP AUT format
+    (https://cadp.inria.fr/man/aut.html). Exports the last composition
+    [oa X = ...] of the file, or its only automaton. The initial state is 0;
+    final states are dropped; a label is the emitted action, preceded by
+    the hole map if holes remain ("{Q: recv} / pop"). *)
 
 type severity = [ `Error | `Warning | `Hint ]
 

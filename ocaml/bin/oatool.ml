@@ -3,7 +3,7 @@
    Pipeline:  INPUT --translate--> OA --compose x N--> OA
                  OA --> [--oa]   OA text
                  OA --> [--dot]  dot   [--render FMT: run Graphviz]
-                 OA --> [--cadp] CADP
+                 OA --> [--cadp] CADP (AUT)
 
    Usage: oatool [options] INPUT    (dune exec oatool -- --help) *)
 
@@ -37,7 +37,7 @@ let options =
       ( "--render",
         Arg.String (fun f -> render := Some f),
         "FMT  also run Graphviz `dot -TFMT` (svg, pdf, png...) on the dot file; implies --dot" );
-      ("--cadp", Arg.String (fun f -> cadp := File f), "FILE  export the OA to CADP (LNT) and write it to FILE");
+      ("--cadp", Arg.String (fun f -> cadp := File f), "FILE  export the composed OA to CADP (AUT) and write it to FILE");
       ( "--all",
         Arg.Unit
           (fun () ->
@@ -45,7 +45,7 @@ let options =
             if !cadp = Off then cadp := Default;
             if !oa = Off then oa := Default),
         " write the OA, dot and CADP outputs" );
-      ("-d", Arg.String (fun d -> outdir := Some d), "DIR  write outputs without a FILE as DIR/<input base>.{oa,dot,lnt}");
+      ("-d", Arg.String (fun d -> outdir := Some d), "DIR  write outputs without a FILE as DIR/<input base>.{oa,dot,aut}");
       ("--outdir", Arg.String (fun d -> outdir := Some d), "DIR  same as -d");
       ("-v", Arg.Set verbose, " print each step on stderr");
     ]
@@ -128,7 +128,7 @@ let run input =
         log "render: %s" cmd;
         if Sys.command cmd <> 0 then raise (Step_error ("render", "Graphviz `dot` failed (is it installed?)"))
   end;
-  if !cadp <> Off then write "CADP" (resolve input ".lnt" !cadp) (step "export CADP" Oa_core.oa_to_cadp oa_text)
+  if !cadp <> Off then write "CADP" (resolve input ".aut" !cadp) (step "export CADP" Oa_core.oa_to_cadp oa_text)
 
 let () =
   (try Arg.parse_argv Sys.argv options (fun f ->

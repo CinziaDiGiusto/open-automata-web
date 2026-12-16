@@ -95,13 +95,29 @@ Mapping to Rocq: `holes` = `holes`; `initial` = `init`; `final` = `final`; each 
 - Variables, guards and assignments: the Rocq OA removes them. They can be added later inside the label (`{P: send(x)} [x>0] / push`) without breaking the format.
 - Session-type syntax (`gty`/`lty`): a later extension could be `global G = mu t. c->s:{req. …}`, with C_G and `[[G↾r]]` generated from it.
 
+## Export to CADP
+
+**Export CADP** (`oa_to_cadp`, `oatool --cadp`) writes one automaton in CADP's [AUT format](https://cadp.inria.fr/man/aut.html), in a `.aut` file:
+
+```
+des (0, 3, 3)
+(0, "c->s:req", 1)
+(0, "c->s:quit", 2)
+(1, "s->c:resp", 0)
+```
+
+- **What is exported:** the last composition `oa X = M[S/k, ...]` of the file, computed as by **Compose**. If the file has no composition, its only automaton is exported. A file with several automata and no composition is rejected.
+- **States** are numbered from 0, and the initial state is 0. **Final states are dropped**: AUT has none.
+- **Labels:** on a closed automaton, a label is the emitted action. If holes remain, it is the whole label, for example `"{Q: recv} / pop"`. A label is written unquoted when it is a plain name (`push`), and between double quotes otherwise (`"c->s:req"`).
+- An action named `i` is CADP's internal action (τ).
+
 ## Implementation (once the format is agreed)
 
 - `ocaml/core/oa_syntax.ml`: AST (`action`, `label`, `transition`, `oa`, `expr`), a hand-written lexer and recursive-descent parser (no menhir, to keep the wasm build simple) with positions, a printer, and checks.
 - `ocaml/core/oa_core.ml`:
   - `oa_to_dot`: parse, then emit dot. Edges are labelled `{P↦send}/push`, final states are doublecircles and the initial state gets an entry arrow. When the file defines several automata, each one becomes a `subgraph cluster`.
   - `oa_compose`: evaluate every `=` definition with `plug`/`fill`, keeping only states reachable from the initial state, and print the result as explicit blocks.
-  - `oa_to_cadp`: later.
+  - `oa_to_cadp`: see [Export to CADP](#export-to-cadp).
 - New `oa_check : string -> (line * col * msg) list`, exported to JS through `ocaml/web/oa_web.ml`. `src/main.js` turns it into Monaco markers. Add a Monarch tokenizer for `oa` (keywords `oa holes states initial final`, the arrows, `!`, `?`).
 - `examples/`: `buffer.oa` (Fig. 1–2), `counterexample.oa` (Fig. 4), `coord.oa` (Fig. 5).
 

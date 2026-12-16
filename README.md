@@ -16,9 +16,9 @@ The buttons call OCaml functions, compiled to WebAssembly with [wasm_of_ocaml](h
 | **Erlang → OA** | translates the Erlang code into the OA editor | `erl_to_oa` |
 | **OA → dot** | converts the OA code to dot and draws it below (every automaton of the file, compositions included, one box each). The graph can be zoomed (−, +, the percentage label for 100%, Fit, or Ctrl/Cmd + wheel) and panned by dragging, and downloaded as `.dot` or as a vector `.pdf` (converted from Graphviz's SVG in the browser with jsPDF and svg2pdf.js, since the wasm Graphviz cannot write PDF) | `oa_to_dot` |
 | **Compose** | replaces each composition `oa X = M[S/k, …]` by the automaton it denotes (Ctrl/Cmd+Z undoes it) | `oa_compose` |
-| **Export CADP** | downloads the OA code converted to CADP (`.lnt`) | `oa_to_cadp` |
+| **Export CADP** | downloads the last composition of the OA code (or its only automaton) in CADP's [AUT format](https://cadp.inria.fr/man/aut.html) (`.aut`) | `oa_to_cadp` |
 
-> `erl_to_oa` and `oa_to_cadp` are still **stubs**.
+> `erl_to_oa` is still a **stub**.
 
 The OA editor checks the code as you type: errors and warnings are squiggles, and hovering the dots under an automaton's name shows a summary (states, transitions, holes; closed, 1-synchronous, deterministic).
 
@@ -42,6 +42,26 @@ p1 -> p0 : compute
 
 oa BP = Buffer[Producer/P]                  # composition M[S/k]; Compose expands it
 ```
+
+## Export to CADP
+
+**Export CADP** (`oatool --cadp`) composes the automata of the OA code and writes the result in CADP's [AUT format](https://cadp.inria.fr/man/aut.html); the page downloads it as a `.aut` file.
+
+- **What is exported:** the last composition `oa X = M[S/k, ...]` of the file. If the file has no composition and a single automaton, that automaton is exported. A file with several automata and no composition is rejected, with a message asking to add a composition line.
+- **States:** the initial state is numbered 0. Final states are dropped, since AUT has no final states.
+- **Labels:** a label is the emitted action, for example `push` or `"c->s:req"`. If some holes are left unfilled, the label is the whole OA label, for example `"{Q: recv} / pop"`. Plain names are written unquoted, everything else between double quotes.
+- An action named `i` is read by CADP as its internal action τ.
+
+For example, `examples/coord.oa` gives:
+
+```
+des (0, 3, 3)
+(0, "c->s:req", 1)
+(0, "c->s:quit", 2)
+(1, "s->c:resp", 0)
+```
+
+To check that CADP accepts a file: `bcg_io buffer.aut buffer.bcg`.
 
 The same functions are available on the command line through [`oatool`](#batch-mode-oatool).
 
@@ -91,7 +111,7 @@ npm run dev          # build the OCaml to wasm, then serve the page at http://lo
 
 ```sh
 dune exec oatool -- examples/hello.erl                    # Erlang → OA, printed on stdout
-dune exec oatool -- --all -d out examples/hello.erl       # out/hello.oa, out/hello.dot, out/hello.lnt
+dune exec oatool -- --all -d out examples/hello.erl       # out/hello.oa, out/hello.dot, out/hello.aut
 dune exec oatool -- --compose --dot - --no-oa examples/hello.erl | dot -Tsvg > hello.svg
 dune exec oatool -- --from oa --compose examples/hello.oa # start from OA: no translation
 dune exec oatool -- --help
@@ -119,9 +139,9 @@ INPUT ──translate──▶ OA ──compose (×N)──▶ OA ──▶ OA t
 | `--oa FILE` / `--no-oa` | write the OA text | on, to stdout |
 | `--dot FILE` | “OA → dot” button: write the dot graph | off |
 | `--render FMT` | run Graphviz `dot -TFMT` on the dot file (`svg`, `pdf`, `png`…). Needs `dot` installed (`brew install graphviz`); implies `--dot` | off |
-| `--cadp FILE` | “Export CADP” button: write the CADP (LNT) text | off |
+| `--cadp FILE` | “Export CADP” button: write the composed OA in CADP's AUT format | off |
 | `--all` | turn on the OA, dot and CADP outputs | |
-| `-d DIR`, `--outdir DIR` | outputs with no `FILE` go to `DIR/<input base name>.{oa,dot,lnt}` instead of stdout | |
+| `-d DIR`, `--outdir DIR` | outputs with no `FILE` go to `DIR/<input base name>.{oa,dot,aut}` instead of stdout | |
 | `-v` | print each step on stderr | |
 
 `FILE` may be `-` for stdout. On an error, `oatool` prints `INPUT: step: message` and exits with status 1.

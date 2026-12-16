@@ -20,8 +20,8 @@ Every step, into a directory:
 
   $ oatool --all --compose -d out m.erl
   $ ls out
+  m.aut
   m.dot
-  m.lnt
   m.oa
 
 An OA input skips the translation:
@@ -66,6 +66,13 @@ Composition replaces `oa X = M[S/k]` by the automaton it denotes:
   final (b0,p0)
   (b0,p0) -> (b1,p1) : push
   (b1,p1) -> (b0,p1) : {Q: recv} / pop
+
+Export to CADP (AUT format):
+
+  $ oatool --no-oa --cadp - b.oa
+  des (0, 2, 3)
+  (0, push, 1)
+  (1, "{Q: recv} / pop", 2)
 
 Errors give exit status 1:
 

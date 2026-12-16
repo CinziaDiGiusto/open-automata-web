@@ -251,8 +251,8 @@ const actions = {
   async b4() {
     const text = await callOCaml("oaToCadp", panes.oa.editor.getValue(), "Export CADP");
     if (text === null) return;
-    download(baseName("oa") + ".lnt", text);
-    status("CADP file exported");
+    download(baseName("oa") + ".aut", text);
+    status(`CADP file exported: ${baseName("oa")}.aut`);
   },
 };
 

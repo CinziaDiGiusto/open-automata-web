@@ -40,7 +40,7 @@ let () =
   check "erl_to_oa names the module" (contains oa "hello");
   check "erl_to_oa gives valid OA" (errors oa = []);
   check "erl_to_oa rejects empty input" (fails Oa_core.erl_to_oa "  ");
-  check "oa_to_cadp gives a module" (contains (Oa_core.oa_to_cadp oa) "module");
+  check "oa_to_cadp exports the only automaton" (Oa_core.oa_to_cadp oa = "des (0, 2, 2)\n(0, start, 1)\n(1, stop, 0)\n");
   check "oa_compose without compositions is the identity" (Oa_core.oa_compose oa = oa);
   check "oa_to_dot gives a digraph" (contains (Oa_core.oa_to_dot oa) "digraph");
 
@@ -119,6 +119,50 @@ let () =
     | d :: _ -> (d.line, d.col, d.end_col) = (4, 11, 12)
     | [] -> false);
   check "oa_to_dot reports the first error" (fails Oa_core.oa_to_dot "oa A\nfinal a\n");
+
+  (* CADP (AUT) export *)
+  let aut f = Oa_core.oa_to_cadp (read_file ("../../examples/" ^ f)) in
+  check "aut: coord"
+    (aut "coord.oa" = "des (0, 3, 3)\n(0, \"c->s:req\", 1)\n(0, \"c->s:quit\", 2)\n(1, \"s->c:resp\", 0)\n");
+  check "aut: buffer exports System" (aut "buffer.oa" = "des (0, 2, 3)\n(0, push, 1)\n(1, pop, 2)\n");
+  let open_bp =
+    "oa Buffer\nholes P, Q\ninitial b0\nfinal b0\nb0 -> b1 : {P: send} / push\nb1 -> b0 : {Q: recv} / pop\n\
+     oa Producer\ninitial p0\np0 -> p1 : send\np1 -> p0 : compute\noa BP = Buffer[Producer/P]\n"
+  in
+  check "aut: open result keeps the hole map" (contains (Oa_core.oa_to_cadp open_bp) "(1, \"{Q: recv} / pop\", 2)");
+  check "aut: several automata, no composition" (fails Oa_core.oa_to_cadp "oa A\ninitial a\noa B\ninitial b\n");
+  check "aut: initial state is 0"
+    (Oa_core.oa_to_cadp "oa A\nb -> a : x\ninitial a\n" = "des (0, 1, 2)\n(1, x, 0)\n");
+  (* every export is well formed: des counts agree with the lines, labels follow the grammar *)
+  let well_formed text =
+    match String.split_on_char '\n' text with
+    | des :: rest -> (
+        let trs = List.filter (( <> ) "") rest in
+        match Scanf.sscanf des "des (0, %d, %d)%!" (fun t n -> (t, n)) with
+        | t, n ->
+            t = List.length trs
+            && List.for_all
+                 (fun l ->
+                   match Scanf.sscanf l "(%d, %[^\n]" (fun a r -> (a, r)) with
+                   | a, r ->
+                       let i = String.rindex r ',' in
+                       let lab = String.sub r 0 i in
+                       let b = int_of_string (String.trim (String.sub r (i + 1) (String.length r - i - 2))) in
+                       let q = String.length lab >= 2 && lab.[0] = '"' && lab.[String.length lab - 1] = '"' in
+                       let plain =
+                         lab <> ""
+                         && (match lab.[0] with 'A' .. 'Z' | 'a' .. 'z' -> true | _ -> false)
+                         && String.for_all (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false) lab
+                       in
+                       0 <= a && a < n && 0 <= b && b < n && (q || plain)
+                       && String.for_all (fun c -> Char.code c >= 32 && Char.code c <= 126) lab
+                   | exception _ -> false)
+                 trs
+        | exception _ -> false)
+    | [] -> false
+  in
+  List.iter (fun f -> check ("aut well formed: " ^ f) (well_formed (aut f))) [ "buffer.oa"; "counterexample.oa"; "coord.oa"; "hello.oa" ];
+  check "aut well formed: open" (well_formed (Oa_core.oa_to_cadp open_bp));
 
   if !failures > 0 then exit 1;
   print_endline "ok"
