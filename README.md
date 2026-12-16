@@ -14,7 +14,7 @@ The buttons call OCaml functions, compiled to WebAssembly with [wasm_of_ocaml](h
 | Button | What it does | OCaml function (`ocaml/core/oa_core.ml`) |
 |---|---|---|
 | **Erlang → OA** | translates the Erlang code into the OA editor | `erl_to_oa` |
-| **OA → dot** | converts the OA code to dot and draws it below. The graph can be downloaded as `.dot` or `.svg` | `oa_to_dot` |
+| **OA → dot** | converts the OA code to dot and draws it below. The graph can be zoomed (−, +, the percentage label for 100%, Fit, or Ctrl/Cmd + wheel) and panned by dragging, and downloaded as `.dot` or `.svg` | `oa_to_dot` |
 | **Compose** | replaces the OA code by what the function returns (Ctrl/Cmd+Z undoes it) | `oa_compose` |
 | **Export CADP** | downloads the OA code converted to CADP (`.lnt`) | `oa_to_cadp` |
 
@@ -122,6 +122,7 @@ Each CI run also uploads a Linux build of `oatool` as a workflow artifact, on th
 | `index.html`, `src/main.js`, `src/style.css` | the page |
 | `src/erlang-syntax.js` | Erlang syntax errors. It reports tree-sitter's `ERROR` and `MISSING` nodes, plus its own check of the `;` and `.` that end function clauses, because the grammar accepts those loosely |
 | `src/assets/tree-sitter-erlang.wasm` | the compiled Erlang grammar, committed; see [Rebuilding the Erlang grammar](#rebuilding-the-erlang-grammar) |
+| `src/graph-zoom.js` | zoom and pan of the graph |
 | `src/erlang-lang.js` | Erlang syntax highlighting. An OA highlighter can be added the same way once the format is fixed |
 
 Adding an operation takes four changes:

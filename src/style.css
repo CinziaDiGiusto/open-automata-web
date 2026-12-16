@@ -78,7 +78,15 @@ button:disabled { opacity: 0.5; cursor: default; }
 .editor { flex: 1; min-height: 0; }
 
 .graph-view { flex: 1; overflow: auto; padding: 0.5rem; }
-.graph-view svg { max-width: 100%; height: auto; }
+.graph-view svg { display: block; flex: none; user-select: none; }
+.graph-view:has(svg) { cursor: grab; touch-action: none; }
+.graph-view.panning { cursor: grabbing; }
+
+.zoom { display: flex; }
+.zoom button { border-radius: 0; margin-left: -1px; min-width: 2rem; }
+.zoom button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.zoom button:last-child { border-radius: 0 6px 6px 0; }
+#zoom-level { min-width: 3.5rem; font-variant-numeric: tabular-nums; }
 .hint { color: var(--muted); font-size: 0.85rem; }
 
 .status {

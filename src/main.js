@@ -4,6 +4,7 @@ import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import { Graphviz } from "@hpcc-js/wasm-graphviz";
 import { erlangLanguage, erlangConfig } from "./erlang-lang.js";
 import { initErlangSyntax } from "./erlang-syntax.js";
+import { createGraphZoom } from "./graph-zoom.js";
 import "./style.css";
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
@@ -149,6 +150,13 @@ const dlSvg = document.getElementById("dl-svg");
 const graphvizReady = Graphviz.load();
 let lastDot = "";
 let lastSvg = "";
+const graphZoom = createGraphZoom({
+  view: graphView,
+  zoomOut: document.getElementById("zoom-out"),
+  zoomIn: document.getElementById("zoom-in"),
+  level: document.getElementById("zoom-level"),
+  fit: document.getElementById("zoom-fit"),
+});
 
 dlDot.addEventListener("click", () => download(baseName("oa") + ".dot", lastDot, "text/vnd.graphviz"));
 dlSvg.addEventListener("click", () => download(baseName("oa") + ".svg", lastSvg, "image/svg+xml"));
@@ -176,7 +184,7 @@ const actions = {
       return;
     }
     lastDot = dot;
-    graphView.innerHTML = lastSvg;
+    graphZoom.show(lastSvg);
     dlDot.disabled = dlSvg.disabled = false;
     status("Graph drawn");
   },
