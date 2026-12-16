@@ -25,7 +25,10 @@
         <div class="pane-head">
           <span class="pane-title">Erlang</span>
           <span class="file-name" id="erl-name">untitled.erl</span>
-          <button data-load="erl">Load</button>
+          <div class="menu-wrap">
+            <button id="erl-open" aria-haspopup="menu" aria-expanded="false" title="Open an example or a local Erlang file">Open ▾</button>
+            <div id="erl-open-menu" class="menu" role="menu" hidden></div>
+          </div>
           <button data-save="erl">Save</button>
         </div>
         <div class="editor" id="erl-editor"></div>

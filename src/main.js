@@ -92,14 +92,61 @@ function download(name, data, type = "text/plain") {
 const fileInput = document.getElementById("file-input");
 let loadTarget = null;
 
-document.querySelectorAll("[data-load]").forEach((btn) =>
-  btn.addEventListener("click", () => {
-    loadTarget = btn.dataset.load;
-    fileInput.accept = loadTarget === "erl" ? ".erl,.hrl,text/plain" : ".oa,.txt,text/plain";
-    fileInput.value = "";
-    fileInput.click();
-  }),
-);
+// Opens the file picker for the editor `key` ("erl" or "oa").
+function openLocal(key) {
+  loadTarget = key;
+  fileInput.accept = key === "erl" ? ".erl,.hrl,text/plain" : ".oa,.txt,text/plain";
+  fileInput.value = "";
+  fileInput.click();
+}
+
+document.querySelectorAll("[data-load]").forEach((btn) => btn.addEventListener("click", () => openLocal(btn.dataset.load)));
+
+// Open ▾ in the Erlang pane: the .erl files of examples/ (bundled at build
+// time), or a local file.
+const ERL_EXAMPLES = import.meta.glob("../examples/*.erl", { query: "?raw", import: "default", eager: true });
+const openBtn = document.getElementById("erl-open");
+const openMenu = document.getElementById("erl-open-menu");
+
+function setMenu(open) {
+  openMenu.hidden = !open;
+  openBtn.setAttribute("aria-expanded", String(open));
+  if (open) openMenu.querySelector("button")?.focus();
+}
+
+function menuItem(label, onChoose) {
+  const b = Object.assign(document.createElement("button"), { type: "button", textContent: label });
+  b.setAttribute("role", "menuitem");
+  b.addEventListener("click", () => {
+    setMenu(false);
+    onChoose();
+  });
+  return b;
+}
+
+for (const path of Object.keys(ERL_EXAMPLES).sort()) {
+  const name = path.split("/").pop();
+  openMenu.append(
+    menuItem(name, () => {
+      panes.erl.editor.setValue(ERL_EXAMPLES[path]);
+      setName("erl", name);
+      status(`Opened example ${name}`);
+    }),
+  );
+}
+openMenu.append(Object.assign(document.createElement("hr"), { role: "separator" }));
+openMenu.append(menuItem("Local file…", () => openLocal("erl")));
+
+openBtn.addEventListener("click", () => setMenu(openMenu.hidden));
+document.addEventListener("click", (e) => {
+  if (!openMenu.hidden && !openMenu.parentElement.contains(e.target)) setMenu(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !openMenu.hidden) {
+    setMenu(false);
+    openBtn.focus();
+  }
+});
 
 fileInput.addEventListener("change", async () => {
   const file = fileInput.files[0];
