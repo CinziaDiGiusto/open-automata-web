@@ -5,6 +5,7 @@ import { Graphviz } from "@hpcc-js/wasm-graphviz";
 import { erlangLanguage, erlangConfig } from "./erlang-lang.js";
 import { initErlangSyntax } from "./erlang-syntax.js";
 import { createGraphZoom } from "./graph-zoom.js";
+import { svgToPdf } from "./svg-pdf.js";
 import "./style.css";
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
@@ -84,8 +85,8 @@ const baseName = (key) => panes[key].nameEl.textContent.replace(/\.[^.]*$/, "") 
 
 // ---------------------------------------------------------------- files
 
-function download(name, text, type = "text/plain") {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+function download(name, data, type = "text/plain") {
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
   document.body.append(a);
   a.click();
@@ -146,7 +147,7 @@ async function callOCaml(method, input, label) {
 
 const graphView = document.getElementById("graph-view");
 const dlDot = document.getElementById("dl-dot");
-const dlSvg = document.getElementById("dl-svg");
+const dlPdf = document.getElementById("dl-pdf");
 const graphvizReady = Graphviz.load();
 let lastDot = "";
 let lastSvg = "";
@@ -159,7 +160,18 @@ const graphZoom = createGraphZoom({
 });
 
 dlDot.addEventListener("click", () => download(baseName("oa") + ".dot", lastDot, "text/vnd.graphviz"));
-dlSvg.addEventListener("click", () => download(baseName("oa") + ".svg", lastSvg, "image/svg+xml"));
+dlPdf.addEventListener("click", async () => {
+  dlPdf.disabled = true;
+  status("Making the PDF…");
+  try {
+    download(baseName("oa") + ".pdf", await svgToPdf(lastSvg), "application/pdf");
+    status("PDF downloaded");
+  } catch (e) {
+    status(`PDF: ${e.message ?? e}`, "error");
+  } finally {
+    dlPdf.disabled = false;
+  }
+});
 
 // ---------------------------------------------------------------- buttons
 
@@ -185,7 +197,7 @@ const actions = {
     }
     lastDot = dot;
     graphZoom.show(lastSvg);
-    dlDot.disabled = dlSvg.disabled = false;
+    dlDot.disabled = dlPdf.disabled = false;
     status("Graph drawn");
   },
   // compose, replacing the OA editor's text (undo with Ctrl/Cmd+Z).

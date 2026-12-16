@@ -11,7 +11,10 @@
   },
   "dependencies": {
     "@hpcc-js/wasm-graphviz": "^1.32.1",
+    "dejavu-fonts-ttf": "^2.37.3",
+    "jspdf": "^4.2.1",
     "monaco-editor": "^0.58.0",
+    "svg2pdf.js": "^2.9.0",
     "web-tree-sitter": "^0.27.3"
   },
   "devDependencies": {
