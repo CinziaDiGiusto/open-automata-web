@@ -7,7 +7,7 @@ A single web page for working with open automata (OA):
 
 Each editor can **Load** a local file and **Save** its contents back to disk.
 
-The Erlang editor marks syntax errors with red squiggles as you type; hovering one shows its message. Parsing is done in the browser by [tree-sitter-erlang](https://github.com/WhatsApp/tree-sitter-erlang), the grammar used by the Erlang Language Platform, compiled to wasm. Both editors are also kept in the browser's local storage, so a reload loses nothing.
+The Erlang editor marks syntax errors with red squiggles as you type; hovering one shows its message. Parsing is done in the browser by [tree-sitter-erlang](https://github.com/WhatsApp/tree-sitter-erlang), the grammar used by the Erlang Language Platform, compiled to wasm. Both editors are also kept in the browser's local storage, so a reload loses nothing. On a first visit both editors are empty: load a file from [examples/](examples/) to start.
 
 The buttons call OCaml functions, compiled to WebAssembly with [wasm_of_ocaml](https://github.com/ocsigen/js_of_ocaml) and run in the browser:
 

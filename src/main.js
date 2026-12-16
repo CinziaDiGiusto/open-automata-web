@@ -29,55 +29,6 @@ monaco.languages.register({ id: "oa", extensions: [".oa"] });
 monaco.languages.setMonarchTokensProvider("oa", oaLanguage);
 monaco.languages.setLanguageConfiguration("oa", oaConfig);
 
-// examples/pingpong.erl
-const SAMPLE_ERL = `%% Ping-pong: two processes exchange N pings and pongs, then ping stops pong.
--module(pingpong).
--export([start/0]).
-
-start() ->
-    Pong = spawn(?MODULE, pong, []),
-    register(pong, Pong),
-    spawn(?MODULE, ping, [3]).
-
-ping(0) ->
-    pong ! finished;
-ping(N) ->
-    pong ! {ping, self()},
-    receive
-        pong -> ok
-    end,
-    ping(N - 1).
-
-pong() ->
-    receive
-        finished ->
-            ok;
-        {ping, Ping} ->
-            Ping ! pong,
-            pong()
-    end.
-`;
-
-// examples/buffer.oa, shortened (Figures 1 and 2 of the paper).
-const SAMPLE_OA = `# A one-place buffer between a producer and a consumer.
-# The format is described in help/OA-format.md.
-
-oa Buffer
-holes P, Q
-initial b0
-final b0
-b0 -> b1 : {P: send} / push
-b1 -> b0 : {Q: recv} / pop
-
-oa Producer                     # closed: no holes
-initial p0
-final p0
-p0 -> p1 : send                 # a bare action has the empty hole map
-p1 -> p0 : compute
-
-oa BP = Buffer[Producer/P]      # press Compose to expand it
-`;
-
 const STORE = "oa-workbench:";
 const editorOpts = {
   automaticLayout: true,
@@ -93,7 +44,7 @@ const panes = {
     editor: monaco.editor.create(document.getElementById("erl-editor"), {
       ...editorOpts,
       language: "erlang",
-      value: localStorage.getItem(STORE + "erl") ?? SAMPLE_ERL,
+      value: localStorage.getItem(STORE + "erl") ?? "",
     }),
   },
   oa: {
@@ -102,13 +53,13 @@ const panes = {
     editor: monaco.editor.create(document.getElementById("oa-editor"), {
       ...editorOpts,
       language: "oa",
-      value: localStorage.getItem(STORE + "oa") ?? SAMPLE_OA,
+      value: localStorage.getItem(STORE + "oa") ?? "",
     }),
   },
 };
 
 for (const [key, p] of Object.entries(panes)) {
-  p.nameEl.textContent = localStorage.getItem(STORE + key + ":name") ?? (key === "erl" ? "pingpong.erl" : "buffer.oa");
+  p.nameEl.textContent = localStorage.getItem(STORE + key + ":name") ?? `untitled.${key}`;
   p.editor.onDidChangeModelContent(() => localStorage.setItem(STORE + key, p.editor.getValue()));
 }
 
