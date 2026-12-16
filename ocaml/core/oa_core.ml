@@ -1,43 +1,12 @@
 (* The operations behind the buttons of the page and the steps of oatool.
-   erl_to_oa is still a STUB; the OA format is in
-   oa_syntax.ml (see help/OA-format.md). Every function takes and returns text; on an error it
+   The OA format is in oa_syntax.ml (help/OA-format.md); the translation
+   from Erlang in erl_parse.ml and erl_to_oa.ml (help/Erlang-to-OA.md). Every function takes and returns text; on an error it
    raises [Failure msg] (use [fail]). *)
 
 let fail fmt = Printf.ksprintf failwith fmt
 
-let lines s = String.split_on_char '\n' s
-
-let non_empty_lines s =
-  List.filter (fun l -> String.trim l <> "") (List.map String.trim (lines s))
-
-(* Name given by "-module(NAME)." if present. *)
-let erlang_module src =
-  let prefix = "-module(" in
-  let n = String.length prefix in
-  List.find_map
-    (fun l ->
-      if String.length l > n && String.sub l 0 n = prefix then
-        match String.index_opt l ')' with
-        | Some j -> Some (String.trim (String.sub l n (j - n)))
-        | None -> None
-      else None)
-    (non_empty_lines src)
-
-(* "Erlang → OA" button: Erlang source -> OA text. *)
-let erl_to_oa (src : string) : string =
-  if String.trim src = "" then fail "the Erlang source is empty";
-  let name = Option.value (erlang_module src) ~default:"anonymous" in
-  Printf.sprintf
-    "# OA generated from Erlang module %s (stub)\n\
-     # source: %d lines\n\
-     oa %s\n\
-     initial s0\n\
-     final s0\n\
-     s0 -> s1 : start\n\
-     s1 -> s0 : stop\n"
-    name
-    (List.length (non_empty_lines src))
-    name
+(* "Erlang → OA" button: Erlang source -> OA text (see erl_to_oa.ml). *)
+let erl_to_oa (src : string) : string = Erl_to_oa.translate src
 
 module Syntax = Oa_syntax
 
@@ -141,9 +110,23 @@ let oa_check (oa : string) : diagnostic list =
     (Syntax.read oa).diags
 
 (* The automaton that "Export CADP" writes: the last composition of the
-   file, or the only automaton when there is no composition. *)
-let exported (f : Syntax.file) : Syntax.oa =
-  let composite ((b : Syntax.block), _) = match b.body with `Composite _ -> true | `Explicit _ -> false in
+   file, or the only automaton when there is no composition. A composition
+   already expanded by Compose counts: Compose keeps the original line as
+   the comment "# oa X = ..." just above the block. *)
+let exported (text : string) (f : Syntax.file) : Syntax.oa =
+  let lines = Array.of_list (String.split_on_char '\n' text) in
+  let expanded (b : Syntax.block) =
+    b.first >= 2
+    &&
+    let l = String.trim lines.(b.first - 2) in
+    let prefix = "# oa " ^ b.bname in
+    let n = String.length prefix in
+    String.length l > n && String.sub l 0 n = prefix && String.trim (String.sub l n (String.length l - n)) <> ""
+    && (String.trim (String.sub l n (String.length l - n))).[0] = '='
+  in
+  let composite ((b : Syntax.block), _) =
+    match b.body with `Composite _ -> true | `Explicit _ -> expanded b
+  in
   match List.rev (List.filter composite f.automata) with
   | (_, a) :: _ -> a
   | [] -> (
@@ -167,10 +150,24 @@ let aut_label s =
    is 0, final states are dropped (AUT has none), and a label is the emitted
    action, preceded by the hole map when the automaton still has holes. *)
 let oa_to_cadp (oa : string) : string =
-  let a = exported (read_oa oa) in
-  let states = a.init :: List.filter (fun s -> s <> a.init) a.states in
+  let a = exported oa (read_oa oa) in
+  (* states numbered breadth-first from the initial state, in the order of
+     the transitions, then the unreachable ones: the same automaton always
+     gives the same file, composed by Compose or not *)
   let num = Hashtbl.create 64 in
-  List.iteri (fun i s -> Hashtbl.replace num s i) states;
+  let add s = if not (Hashtbl.mem num s) then Hashtbl.add num s (Hashtbl.length num) in
+  let q = Queue.create () in
+  add a.init;
+  Queue.add a.init q;
+  while not (Queue.is_empty q) do
+    let s = Queue.pop q in
+    List.iter
+      (fun (t : Syntax.trans) ->
+        if t.src = s && not (Hashtbl.mem num t.dst) then (add t.dst; Queue.add t.dst q))
+      a.trans
+  done;
+  List.iter add a.states;
+  let states = a.states in
   let b = Buffer.create 1024 in
   Printf.bprintf b "des (0, %d, %d)\n" (List.length a.trans) (List.length states);
   List.iter

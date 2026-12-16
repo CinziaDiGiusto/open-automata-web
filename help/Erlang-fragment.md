@@ -2,7 +2,7 @@
 
 The left editor of the workbench takes an Erlang module. **Erlang → OA** (and `oatool`) translates it into open automata, written in the format of [OA-format.md](OA-format.md). Only the fragment of Erlang described here is translated. A program that uses anything else is rejected with an error message.
 
-> The translation (`erl_to_oa` in `ocaml/core/oa_core.ml`) is still a stub: this page describes the fragment it will accept.
+> The translation now implemented reads any Erlang module, not only this fragment, and keeps only communication: see [Erlang-to-OA.md](Erlang-to-OA.md). This page remains a reference for the constructs.
 
 ## Notation
 

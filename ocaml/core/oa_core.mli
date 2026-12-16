@@ -5,7 +5,10 @@
 module Syntax = Oa_syntax
 
 val erl_to_oa : string -> string
-(** "Erlang → OA" button / [--translate]: Erlang source to OA text (stub). *)
+(** "Erlang → OA" button / [--translate]: Erlang source to OA text: one
+    automaton per participant (spawned process, or exported function that
+    sends or receives messages), one mailbox (size 1) per process, a
+    forwarding coordinator, and their composition (help/Erlang-to-OA.md). *)
 
 val oa_to_dot : string -> string
 (** "OA → dot" button / [--dot]: OA text to Graphviz dot. Every automaton

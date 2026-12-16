@@ -13,12 +13,10 @@ The buttons call OCaml functions, compiled to WebAssembly with [wasm_of_ocaml](h
 
 | Button | What it does | OCaml function (`ocaml/core/oa_core.ml`) |
 |---|---|---|
-| **Erlang → OA** | translates the Erlang code into the OA editor | `erl_to_oa` |
+| **Erlang → OA** | translates the Erlang code into the OA editor: one automaton per participant (spawned process, or exported function that sends or receives messages), one mailbox (size 1) per process, a forwarding coordinator, and their composition `system` (see [help/Erlang-to-OA.md](help/Erlang-to-OA.md)) | `erl_to_oa` |
 | **OA → dot** | converts the OA code to dot and draws it below (every automaton of the file, compositions included, one box each). The graph can be zoomed (−, +, the percentage label for 100%, Fit, or Ctrl/Cmd + wheel) and panned by dragging, and downloaded as `.dot` or as a vector `.pdf` (converted from Graphviz's SVG in the browser with jsPDF and svg2pdf.js, since the wasm Graphviz cannot write PDF) | `oa_to_dot` |
 | **Compose** | replaces each composition `oa X = M[S/k, …]` by the automaton it denotes (Ctrl/Cmd+Z undoes it) | `oa_compose` |
 | **Export CADP** | downloads the last composition of the OA code (or its only automaton) in CADP's [AUT format](https://cadp.inria.fr/man/aut.html) (`.aut`) | `oa_to_cadp` |
-
-> `erl_to_oa` is still a **stub**.
 
 The OA editor checks the code as you type: errors and warnings are squiggles, and hovering the dots under an automaton's name shows a summary (states, transitions, holes; closed, 1-synchronous, deterministic).
 
@@ -110,10 +108,10 @@ npm run dev          # build the OCaml to wasm, then serve the page at http://lo
 `oatool` runs the code behind the buttons on a file, from the command line. Run it from the repository root without installing it; `dune exec` builds it first if needed:
 
 ```sh
-dune exec oatool -- examples/hello.erl                    # Erlang → OA, printed on stdout
-dune exec oatool -- --all -d out examples/hello.erl       # out/hello.oa, out/hello.dot, out/hello.aut
-dune exec oatool -- --compose --dot - --no-oa examples/hello.erl | dot -Tsvg > hello.svg
-dune exec oatool -- --from oa --compose examples/hello.oa # start from OA: no translation
+dune exec oatool -- examples/pingpong.erl                    # Erlang → OA, printed on stdout
+dune exec oatool -- --all -d out examples/pingpong.erl       # out/pingpong.oa, out/pingpong.dot, out/pingpong.aut
+dune exec oatool -- --compose --dot - --no-oa examples/pingpong.erl | dot -Tsvg > pingpong.svg
+dune exec oatool -- --from oa --compose examples/buffer.oa  # start from OA: no translation
 dune exec oatool -- --help
 ```
 
@@ -161,7 +159,7 @@ Each CI run also uploads a Linux build of `oatool` as a workflow artifact, on th
 | `ocaml/core/oa_core.ml` | **the four operations, to be replaced by the real ones.** Pure OCaml, used by both the page and `oatool`. Raise `Failure msg` on errors; the page shows the message in the status bar |
 | `ocaml/web/oa_web.ml` | JavaScript bindings. They export the global `oaLib` with `erlToOa`, `oaToDot`, `oaCompose`, `oaToCadp`, each returning `{ok, text, error}` |
 | `ocaml/bin/oatool.ml` | the command line |
-| `ocaml/test/` | unit tests (`test_core.ml`) and the `oatool` cram test (`oatool.t`). After a stub changes, `dune test` shows the difference and `dune promote` accepts it |
+| `ocaml/test/` | unit tests (`test_core.ml`) and the `oatool` cram test (`oatool.t`). After an output changes, `dune test` shows the difference and `dune promote` accepts it |
 | `index.html`, `src/main.js`, `src/style.css` | the page |
 | `src/erlang-syntax.js` | Erlang syntax errors. It reports tree-sitter's `ERROR` and `MISSING` nodes, plus its own check of the `;` and `.` that end function clauses, because the grammar accepts those loosely |
 | `src/assets/tree-sitter-erlang.wasm` | the compiled Erlang grammar, committed; see [Rebuilding the Erlang grammar](#rebuilding-the-erlang-grammar) |

@@ -29,13 +29,32 @@ monaco.languages.register({ id: "oa", extensions: [".oa"] });
 monaco.languages.setMonarchTokensProvider("oa", oaLanguage);
 monaco.languages.setLanguageConfiguration("oa", oaConfig);
 
-const SAMPLE_ERL = `-module(hello).
--export([main/0]).
+// examples/pingpong.erl
+const SAMPLE_ERL = `%% Ping-pong: two processes exchange N pings and pongs, then ping stops pong.
+-module(pingpong).
+-export([start/0]).
 
-main() ->
-    self() ! hi,
+start() ->
+    Pong = spawn(?MODULE, pong, []),
+    register(pong, Pong),
+    spawn(?MODULE, ping, [3]).
+
+ping(0) ->
+    pong ! finished;
+ping(N) ->
+    pong ! {ping, self()},
     receive
-        hi -> ok
+        pong -> ok
+    end,
+    ping(N - 1).
+
+pong() ->
+    receive
+        finished ->
+            ok;
+        {ping, Ping} ->
+            Ping ! pong,
+            pong()
     end.
 `;
 
@@ -89,7 +108,7 @@ const panes = {
 };
 
 for (const [key, p] of Object.entries(panes)) {
-  p.nameEl.textContent = localStorage.getItem(STORE + key + ":name") ?? (key === "erl" ? "hello.erl" : "buffer.oa");
+  p.nameEl.textContent = localStorage.getItem(STORE + key + ":name") ?? (key === "erl" ? "pingpong.erl" : "buffer.oa");
   p.editor.onDidChangeModelContent(() => localStorage.setItem(STORE + key, p.editor.getValue()));
 }
 

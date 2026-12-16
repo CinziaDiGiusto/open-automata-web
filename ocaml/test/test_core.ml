@@ -1,6 +1,7 @@
 (* Unit tests of the operations and of the OA format. *)
 
-let erl = "-module(hello).\n-export([main/0]).\nmain() -> self() ! hi.\n"
+let erl =
+  "-module(hello).\n-export([main/0]).\nmain() ->\n  S = spawn(fun () -> receive hi -> ok end end),\n  spawn(fun () -> S ! hi end).\n"
 
 let failures = ref 0
 
@@ -37,11 +38,12 @@ let check_error name text sub =
 let () =
   (* the stubs *)
   let oa = Oa_core.erl_to_oa erl in
-  check "erl_to_oa names the module" (contains oa "hello");
+  check "erl_to_oa names the module" (contains oa "module hello");
   check "erl_to_oa gives valid OA" (errors oa = []);
   check "erl_to_oa rejects empty input" (fails Oa_core.erl_to_oa "  ");
-  check "oa_to_cadp exports the only automaton" (Oa_core.oa_to_cadp oa = "des (0, 2, 2)\n(0, start, 1)\n(1, stop, 0)\n");
-  check "oa_compose without compositions is the identity" (Oa_core.oa_compose oa = oa);
+  let single = "oa m\ninitial s0\nfinal s0\ns0 -> s1 : start\ns1 -> s0 : stop\n" in
+  check "oa_to_cadp exports the only automaton" (Oa_core.oa_to_cadp single = "des (0, 2, 2)\n(0, start, 1)\n(1, stop, 0)\n");
+  check "oa_compose without compositions is the identity" (Oa_core.oa_compose single = single);
   check "oa_to_dot gives a digraph" (contains (Oa_core.oa_to_dot oa) "digraph");
 
   (* the examples: no errors; print, read back, print again *)
@@ -119,6 +121,123 @@ let () =
     | d :: _ -> (d.line, d.col, d.end_col) = (4, 11, 12)
     | [] -> false);
   check "oa_to_dot reports the first error" (fails Oa_core.oa_to_dot "oa A\nfinal a\n");
+
+  (* Erlang -> OA *)
+  let erl_file f = Oa_core.erl_to_oa (read_file ("../../examples/" ^ f)) in
+  let pp = erl_file "pingpong.erl" in
+  let has_line text l = List.mem l (String.split_on_char '\n' text) in
+  List.iter
+    (fun l -> check ("pingpong: " ^ l) (has_line pp l))
+    [ "oa pong"; "s0 -> s1 : ping?finished"; "s0 -> s2 : ping?ping"; "s2 -> s0 : ping!pong";
+      "oa ping"; "s0 -> s1 : pong!finished"; "s0 -> s2 : pong!ping"; "s2 -> s0 : pong?pong";
+      "empty -> (ping,ping) : ping->pong:ping";
+      "(ping,ping) -> empty : {pong: ping?ping} / dlv_pong_ping_ping";
+      "empty -> empty : {ping: pong!ping} / ping->pong:ping";
+      "c0 -> c0 : {ping: ping->pong:ping, pong: ping->pong:ping} / ping->pong:ping";
+      "c0 -> c0 : {pong: dlv_pong_ping_ping} / dlv_pong_ping_ping";
+      "oa system = coordinator[pong_mb/pong, ping_mb/ping]" ];
+  check "registered name resolves (no note for ping's sends)" (not (contains pp "ping sends"));
+  check "unknown destination is reported" (contains pp "pong sends pong to an unknown process: sent to ping");
+  let wk = erl_file "workers.erl" in
+  check "spawn in a loop: one participant" (contains wk "#   worker: spawned at line 14" && not (contains wk "worker_2"));
+  check "fun spawned: named after its variable" (contains wk "#   server: spawned at line 8, runs a fun");
+  check "recursion: the server loops" (has_line wk "s1 -> s0 : worker!done");
+  let hello = erl_file "hello.erl" in
+  check "hello.erl: exported functions that send are participants"
+    (contains hello "#   main: exported function main/0" && contains hello "#   dummy: exported function dummy/1");
+  check "no participant" (fails Oa_core.erl_to_oa "-module(m).\n-export([main/0]).\nmain() -> ok.\n");
+  (* an exported function that sends is a participant; children reach it through self() *)
+  let root =
+    Oa_core.erl_to_oa
+      "-module(r).\n-export([main/0]).\nmain() ->\n  C = spawn(fun () -> receive {go, P} -> P ! done end end),\n  C ! {go, self()},\n  receive done -> ok end.\n"
+  in
+  check "root: main is a participant" (contains root "#   main: exported function main/0");
+  check "root: main sends go to c" (has_line root "s0 -> s1 : c!go");
+  check "root: c answers main" (has_line root "s1 -> s2 : main!done" && has_line root "s1 -> s2 : c?done");
+  (* an exported function that only receives is a participant too *)
+  let quiet =
+    Oa_core.erl_to_oa
+      "-module(q).\n-export([main/0]).\nmain() ->\n  Me = self(),\n  spawn(fun () -> Me ! hi end),\n  receive hi -> ok end.\n"
+  in
+  check "receiving root is a participant" (contains quiet "#   main: exported function main/0");
+  check "it receives hi from the child" (has_line quiet "s0 -> s1 : p_5?hi");
+  (* an exported function that neither sends nor receives is not: messages to it are dropped *)
+  let silent =
+    Oa_core.erl_to_oa
+      "-module(s).\n-export([main/0]).\nmain() ->\n  Me = self(),\n  spawn(fun () -> Me ! hi end).\n"
+  in
+  check "silent root is not a participant" (not (contains silent "#   main:"));
+  check "send to it is dropped and reported" (contains silent "which neither sends nor receives (not a participant): not recorded");
+  check "syntax error has a line"
+    (match Oa_core.erl_to_oa "-module(m).\n-export([main/0]).\nmain() -> {ok.\n" with
+    | _ -> false
+    | exception Failure m -> contains m "line 3");
+  (* a module with many constructs of Erlang *)
+  let big =
+    {|-module(big).
+-export([main/0]).
+-record(st, {n = 0, peers = []}).
+-define(TIMEOUT, 100).
+-spec main() -> ok.
+
+main() ->
+    Srv = spawn_link(fun loop/0),
+    register(srv, Srv),
+    M = #{a => 1, "b" => [1, 2 | []]},
+    _ = M#{a := 2},
+    R = #st{n = 1},
+    _ = R#st.n,
+    _ = R#st{peers = [x]},
+    _ = <<1:8, "abc"/binary, (byte_size(<<>>)):16/little-integer>>,
+    L = [X * 2 || X <- [1, 2, 3], X > 1],
+    _ = << <<B>> || <<B>> <= <<1, 2>> >>,
+    _ = $a + $\n + 16#ff + 1.5e3 - 'quoted atom' =:= 2,
+    F = fun (0) -> zero; (N) when is_integer(N), N > 0; N < -1 -> pos end,
+    _ = F(1),
+    Fact = fun Fac(0) -> 1; Fac(N) -> N * Fac(N - 1) end,
+    _ = Fact(3),
+    G = fun lists:map/2,
+    _ = G(F, L),
+    spawn(?MODULE, client, [Srv]),
+    try erlang:send(srv, {go, self()}) of
+        _ -> ok
+    catch
+        error:badarg:_Stack -> ok;
+        throw:_ -> ok
+    after
+        ok
+    end,
+    catch 1 / 0,
+    begin ok end,
+    lists:foreach(fun (P) -> P ! ping end, [Srv]),
+    if L =:= [] -> ok; true -> ok end,
+    ok.
+
+loop() ->
+    receive
+        {ping, From} when is_pid(From) -> From ! pong, loop();
+        stop -> ok
+    after ?TIMEOUT -> loop()
+    end.
+
+client(S) ->
+    S ! {ping, self()},
+    receive pong -> S ! stop end.
+|}
+  in
+  let bt = Oa_core.erl_to_oa big in
+  check "big: two participants" (contains bt "#   loop: spawned at line 8" && contains bt "#   client: spawned at line 25");
+  check "big: client talks to the server" (contains bt "s0 -> s1 : loop!ping" && contains bt "loop!stop");
+  check "big: the server answers" (contains bt "client!pong");
+  (* everything generated is valid OA, composes and exports *)
+  List.iter
+    (fun (n, text) ->
+      check (n ^ ": generated OA has no errors") (errors text = []);
+      let composed = Oa_core.oa_compose text in
+      check (n ^ ": composed OA has no errors") (errors composed = []);
+      check (n ^ ": CADP export of the text") (contains (Oa_core.oa_to_cadp text) "des (0, ");
+      check (n ^ ": CADP export after Compose") (Oa_core.oa_to_cadp composed = Oa_core.oa_to_cadp text))
+    [ ("pingpong", pp); ("workers", wk); ("big", bt); ("hello", oa); ("hello.erl", hello); ("root", root) ];
 
   (* CADP (AUT) export *)
   let aut f = Oa_core.oa_to_cadp (read_file ("../../examples/" ^ f)) in
