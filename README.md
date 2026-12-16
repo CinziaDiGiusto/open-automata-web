@@ -1,0 +1,146 @@
+# Open Automata Workbench
+
+A single web page for working with open automata (OA):
+
+- **left editor:** Erlang code;
+- **right editor:** OA code.
+
+Each editor can **Load** a local file and **Save** its contents back to disk. Both editors are also kept in the browser's local storage, so a reload loses nothing.
+
+The buttons call OCaml functions, compiled to WebAssembly with [wasm_of_ocaml](https://github.com/ocsigen/js_of_ocaml) and run in the browser:
+
+| Button | What it does | OCaml function (`ocaml/core/oa_core.ml`) |
+|---|---|---|
+| **B1** Erlang → OA | translates the Erlang code into the OA editor | `erl_to_oa` |
+| **B2** OA → dot | converts the OA code to dot and draws it below. The graph can be downloaded as `.dot` or `.svg` | `oa_to_dot` |
+| **B3** Compose | replaces the OA code by what the function returns (Ctrl/Cmd+Z undoes it) | `oa_compose` |
+| **B4** Export CADP | downloads the OA code converted to CADP (`.lnt`) | `oa_to_cadp` |
+
+> All four functions are **stubs** for now.
+
+The same functions are available on the command line through [`oatool`](#batch-mode-oatool).
+
+**Online:** https://cinziadigiusto.github.io/open-automata-web/
+
+The page bundles Monaco and Graphviz (`@hpcc-js/wasm-graphviz`) and needs no network once loaded.
+
+## Prerequisites
+
+On macOS:
+
+```sh
+brew install node binaryen          # npm comes with node; wasm_of_ocaml needs Binaryen >= 119
+opam install dune wasm_of_ocaml-compiler js_of_ocaml js_of_ocaml-ppx   # OCaml >= 5.2
+```
+
+In every new shell, load the opam environment first:
+
+```sh
+eval $(opam env)
+```
+
+Otherwise another `dune` on the `PATH`, such as the one shipped with Rocq Platform, may be used, and the build fails with *"Version 3.25 of the dune language is not supported"*.
+
+## Build and run locally
+
+All commands are run from the repository root.
+
+```sh
+npm install          # once
+npm run dev          # build the OCaml to wasm, then serve the page at http://localhost:5173
+```
+
+`npm run dev` reloads the page when the JS or CSS changes. After changing OCaml code, run `npm run ocaml` (which runs `dune build` and copies the wasm into `public/ocaml/`), then reload the page.
+
+| Command | Effect |
+|---|---|
+| `npm run ocaml` | `dune build`, then copy `_build/default/ocaml/web/oa_web.bc.wasm.*` to `public/ocaml/` |
+| `npm run build` | the above, then build the production site into `dist/` |
+| `npm run preview` | serve `dist/` at http://localhost:4173 |
+| `dune build` | build the OCaml only: the library, the wasm module and `oatool` |
+| `dune test` | run the OCaml tests: unit tests and the `oatool` cram test |
+
+## Batch mode: `oatool`
+
+`oatool` runs the code behind the buttons on a file, from the command line. Run it from the repository root without installing it; `dune exec` builds it first if needed:
+
+```sh
+dune exec oatool -- examples/hello.erl                    # B1: print the OA on stdout
+dune exec oatool -- --all -d out examples/hello.erl       # out/hello.oa, out/hello.dot, out/hello.lnt
+dune exec oatool -- --compose --dot - --no-oa examples/hello.erl | dot -Tsvg > hello.svg
+dune exec oatool -- --from oa --compose examples/hello.oa # start from OA: no B1
+dune exec oatool -- --help
+```
+
+Everything after `--` is passed to `oatool`.
+
+```
+oatool [options] INPUT
+```
+
+`INPUT` is an Erlang (`.erl`) or OA (`.oa`) file, or `-` for stdin, in which case `--from` is needed. The pipeline is:
+
+```
+INPUT ──B1──▶ OA ──B3 (×N)──▶ OA ──▶ OA text  (--oa)
+                                  ├──B2──▶ dot      (--dot)  [──▶ svg/pdf/png  (--render)]
+                                  └──B4──▶ CADP     (--cadp)
+```
+
+| Option | Step | Default |
+|---|---|---|
+| `--from erl\|oa` | kind of `INPUT` | from the extension |
+| `--translate` / `--no-translate` | B1: Erlang → OA (same as `--from erl` / `--from oa`) | on for `.erl` |
+| `--compose` | B3. Repeat it to apply B3 several times | off |
+| `--oa FILE` / `--no-oa` | write the OA text | on, to stdout |
+| `--dot FILE` | B2: write the dot graph | off |
+| `--render FMT` | run Graphviz `dot -TFMT` on the dot file (`svg`, `pdf`, `png`…). Needs `dot` installed (`brew install graphviz`); implies `--dot` | off |
+| `--cadp FILE` | B4: write the CADP (LNT) text | off |
+| `--all` | turn on the OA, dot and CADP outputs | |
+| `-d DIR`, `--outdir DIR` | outputs with no `FILE` go to `DIR/<input base name>.{oa,dot,lnt}` instead of stdout | |
+| `-v` | print each step on stderr | |
+
+`FILE` may be `-` for stdout. On an error, `oatool` prints `INPUT: step: message` and exits with status 1.
+
+To install it on your `PATH`:
+
+```sh
+dune build && dune install oatool --prefix ~/.local     # gives ~/.local/bin/oatool
+```
+
+Each CI run also uploads a Linux build of `oatool` as a workflow artifact, on the run's page under the Actions tab.
+
+## Where to change things
+
+| File | Content |
+|---|---|
+| `ocaml/core/oa_core.ml` | **the four operations, to be replaced by the real ones.** Pure OCaml, used by both the page and `oatool`. Raise `Failure msg` on errors; the page shows the message in the status bar |
+| `ocaml/web/oa_web.ml` | JavaScript bindings. They export the global `oaLib` with `erlToOa`, `oaToDot`, `oaCompose`, `oaToCadp`, each returning `{ok, text, error}` |
+| `ocaml/bin/oatool.ml` | the command line |
+| `ocaml/test/` | unit tests (`test_core.ml`) and the `oatool` cram test (`oatool.t`). After a stub changes, `dune test` shows the difference and `dune promote` accepts it |
+| `index.html`, `src/main.js`, `src/style.css` | the page |
+| `src/erlang-lang.js` | Erlang syntax highlighting. An OA highlighter can be added the same way once the format is fixed |
+
+Adding an operation takes four changes:
+
+1. a function in `oa_core.ml` (and in `oa_core.mli`);
+2. a method in `oa_web.ml`;
+3. a button in `index.html` with its handler in `actions` in `src/main.js`;
+4. optionally, an option in `oatool.ml`.
+
+## Deployment
+
+Every push to `main` on GitHub runs [`.github/workflows/pages.yml`](.github/workflows/pages.yml). It:
+
+1. builds and tests the OCaml;
+2. builds the site;
+3. publishes it to **https://cinziadigiusto.github.io/open-automata-web/**.
+
+Progress and logs are on the repository's **Actions** tab.
+
+One-time setup: on GitHub, in **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**.
+
+## Troubleshooting
+
+- **The status bar says "the OCaml wasm module did not load".** `public/ocaml/` is missing or stale: run `npm run ocaml`.
+- **wasm_of_ocaml complains about `wasm-opt` or `wasm-merge`.** Binaryen is missing or older than 119: `brew install binaryen`.
+- **"Version 3.25 of the dune language is not supported".** The wrong `dune` is on the `PATH`: run `eval $(opam env)`.

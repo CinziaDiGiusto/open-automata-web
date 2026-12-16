@@ -1,0 +1,210 @@
+import * as monaco from "monaco-editor/editor";
+import "monaco-editor/features/register.all";
+import EditorWorker from "monaco-editor/editor/editor.worker?worker";
+import { Graphviz } from "@hpcc-js/wasm-graphviz";
+import { erlangLanguage, erlangConfig } from "./erlang-lang.js";
+import "./style.css";
+
+self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
+
+// ---------------------------------------------------------------- status
+
+const statusEl = document.getElementById("status");
+function status(msg, kind = "info") {
+  statusEl.textContent = msg;
+  statusEl.className = `status ${kind}`;
+}
+
+// ---------------------------------------------------------------- editors
+
+monaco.languages.register({ id: "erlang", extensions: [".erl", ".hrl"] });
+monaco.languages.setMonarchTokensProvider("erlang", erlangLanguage);
+monaco.languages.setLanguageConfiguration("erlang", erlangConfig);
+
+const SAMPLE_ERL = `-module(hello).
+-export([main/0]).
+
+main() ->
+    self() ! hi,
+    receive
+        hi -> ok
+    end.
+`;
+
+const STORE = "oa-workbench:";
+const editorOpts = {
+  automaticLayout: true,
+  minimap: { enabled: false },
+  fontSize: 13,
+  scrollBeyondLastLine: false,
+};
+
+const panes = {
+  erl: {
+    ext: ".erl",
+    nameEl: document.getElementById("erl-name"),
+    editor: monaco.editor.create(document.getElementById("erl-editor"), {
+      ...editorOpts,
+      language: "erlang",
+      value: localStorage.getItem(STORE + "erl") ?? SAMPLE_ERL,
+    }),
+  },
+  oa: {
+    ext: ".oa",
+    nameEl: document.getElementById("oa-name"),
+    editor: monaco.editor.create(document.getElementById("oa-editor"), {
+      ...editorOpts,
+      language: "plaintext",
+      value: localStorage.getItem(STORE + "oa") ?? "",
+    }),
+  },
+};
+
+for (const [key, p] of Object.entries(panes)) {
+  p.nameEl.textContent = localStorage.getItem(STORE + key + ":name") ?? (key === "erl" ? "hello.erl" : "hello.oa");
+  p.editor.onDidChangeModelContent(() => localStorage.setItem(STORE + key, p.editor.getValue()));
+}
+
+function setName(key, name) {
+  panes[key].nameEl.textContent = name;
+  localStorage.setItem(STORE + key + ":name", name);
+}
+
+const baseName = (key) => panes[key].nameEl.textContent.replace(/\.[^.]*$/, "") || "untitled";
+
+// ---------------------------------------------------------------- files
+
+function download(name, text, type = "text/plain") {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const fileInput = document.getElementById("file-input");
+let loadTarget = null;
+
+document.querySelectorAll("[data-load]").forEach((btn) =>
+  btn.addEventListener("click", () => {
+    loadTarget = btn.dataset.load;
+    fileInput.accept = loadTarget === "erl" ? ".erl,.hrl,text/plain" : ".oa,.txt,text/plain";
+    fileInput.value = "";
+    fileInput.click();
+  }),
+);
+
+fileInput.addEventListener("change", async () => {
+  const file = fileInput.files[0];
+  if (!file || !loadTarget) return;
+  panes[loadTarget].editor.setValue(await file.text());
+  setName(loadTarget, file.name);
+  status(`Loaded ${file.name}`);
+});
+
+document.querySelectorAll("[data-save]").forEach((btn) =>
+  btn.addEventListener("click", () => {
+    const key = btn.dataset.save;
+    download(panes[key].nameEl.textContent, panes[key].editor.getValue());
+  }),
+);
+
+// ---------------------------------------------------------------- OCaml
+
+// oa_web.bc.wasm.js loads asynchronously and then defines globalThis.oaLib.
+const oaLibReady = new Promise((resolve, reject) => {
+  const t0 = Date.now();
+  (function poll() {
+    if (globalThis.oaLib) resolve(globalThis.oaLib);
+    else if (Date.now() - t0 > 15000) reject(new Error("the OCaml wasm module did not load"));
+    else setTimeout(poll, 20);
+  })();
+});
+
+async function callOCaml(method, input, label) {
+  const lib = await oaLibReady;
+  const r = lib[method](input);
+  if (!r.ok) {
+    status(`${label}: ${r.error}`, "error");
+    return null;
+  }
+  return r.text;
+}
+
+// ---------------------------------------------------------------- graph
+
+const graphView = document.getElementById("graph-view");
+const dlDot = document.getElementById("dl-dot");
+const dlSvg = document.getElementById("dl-svg");
+const graphvizReady = Graphviz.load();
+let lastDot = "";
+let lastSvg = "";
+
+dlDot.addEventListener("click", () => download(baseName("oa") + ".dot", lastDot, "text/vnd.graphviz"));
+dlSvg.addEventListener("click", () => download(baseName("oa") + ".svg", lastSvg, "image/svg+xml"));
+
+// ---------------------------------------------------------------- buttons
+
+const actions = {
+  // B1: Erlang -> OA, into the right editor.
+  async b1() {
+    const text = await callOCaml("erlToOa", panes.erl.editor.getValue(), "B1 Erlang → OA");
+    if (text === null) return;
+    panes.oa.editor.setValue(text);
+    setName("oa", baseName("erl") + ".oa");
+    status("B1: OA code generated");
+  },
+  // B2: OA -> dot, drawn below and downloadable.
+  async b2() {
+    const dot = await callOCaml("oaToDot", panes.oa.editor.getValue(), "B2 OA → dot");
+    if (dot === null) return;
+    const gv = await graphvizReady;
+    try {
+      lastSvg = gv.dot(dot, "svg");
+    } catch (e) {
+      status(`B2: Graphviz could not draw the dot output: ${e.message ?? e}`, "error");
+      return;
+    }
+    lastDot = dot;
+    graphView.innerHTML = lastSvg;
+    dlDot.disabled = dlSvg.disabled = false;
+    status("B2: graph drawn");
+  },
+  // B3: compose, replacing the OA editor's text (undo with Ctrl/Cmd+Z).
+  async b3() {
+    const ed = panes.oa.editor;
+    const text = await callOCaml("oaCompose", ed.getValue(), "B3 Compose");
+    if (text === null) return;
+    ed.pushUndoStop();
+    ed.executeEdits("compose", [{ range: ed.getModel().getFullModelRange(), text }]);
+    ed.pushUndoStop();
+    status("B3: OA code replaced by its composition (Ctrl/Cmd+Z to undo)");
+  },
+  // B4: OA -> CADP, downloaded.
+  async b4() {
+    const text = await callOCaml("oaToCadp", panes.oa.editor.getValue(), "B4 Export CADP");
+    if (text === null) return;
+    download(baseName("oa") + ".lnt", text);
+    status("B4: CADP file exported");
+  },
+};
+
+for (const [id, fn] of Object.entries(actions)) {
+  const btn = document.getElementById(id);
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      await fn();
+    } catch (e) {
+      status(`${btn.textContent}: ${e.message ?? e}`, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+oaLibReady.then(
+  () => status("Ready"),
+  (e) => status(e.message, "error"),
+);

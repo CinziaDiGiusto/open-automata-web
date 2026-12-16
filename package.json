@@ -1,0 +1,19 @@
+{
+  "name": "open-automata-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "ocaml": "dune build && node scripts/copy-ocaml.mjs",
+    "dev": "npm run ocaml && vite",
+    "build": "npm run ocaml && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@hpcc-js/wasm-graphviz": "^1.32.1",
+    "monaco-editor": "^0.58.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.4"
+  }
+}

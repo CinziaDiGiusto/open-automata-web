@@ -1,0 +1,5 @@
+(executable
+ (name oatool)
+ (public_name oatool)
+ (package oatool)
+ (libraries oa_core))

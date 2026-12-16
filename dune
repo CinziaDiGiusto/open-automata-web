@@ -1,0 +1,2 @@
+; Only these directories are dune sources; node_modules/, dist/, public/ are ignored.
+(dirs ocaml examples)

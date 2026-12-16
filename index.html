@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Open Automata Workbench</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2710%27 cy=%2716%27 r=%276%27 fill=%27%232f6feb%27/%3E%3Ccircle cx=%2724%27 cy=%2716%27 r=%276%27 fill=%27none%27 stroke=%27%232f6feb%27 stroke-width=%273%27/%3E%3C/svg%3E" />
+    <!-- OCaml compiled to wasm: defines the global oaLib once loaded. -->
+    <script src="./ocaml/oa_web.bc.wasm.js"></script>
+  </head>
+  <body>
+    <header class="toolbar">
+      <h1>Open Automata Workbench</h1>
+      <div class="actions">
+        <button id="b1" title="Translate the Erlang code into OA (right editor)">B1 · Erlang → OA</button>
+        <button id="b2" title="Convert the OA code to dot and draw it">B2 · OA → dot</button>
+        <button id="b3" title="Replace the OA code by its composition">B3 · Compose</button>
+        <button id="b4" title="Export the OA code in CADP format">B4 · Export CADP</button>
+      </div>
+    </header>
+
+    <main class="editors">
+      <section class="pane">
+        <div class="pane-head">
+          <span class="pane-title">Erlang</span>
+          <span class="file-name" id="erl-name">untitled.erl</span>
+          <button data-load="erl">Load</button>
+          <button data-save="erl">Save</button>
+        </div>
+        <div class="editor" id="erl-editor"></div>
+      </section>
+      <section class="pane">
+        <div class="pane-head">
+          <span class="pane-title">Open automata</span>
+          <span class="file-name" id="oa-name">untitled.oa</span>
+          <button data-load="oa">Load</button>
+          <button data-save="oa">Save</button>
+        </div>
+        <div class="editor" id="oa-editor"></div>
+      </section>
+    </main>
+
+    <section class="graph">
+      <div class="pane-head">
+        <span class="pane-title">Graph</span>
+        <button id="dl-dot" disabled>Download .dot</button>
+        <button id="dl-svg" disabled>Download .svg</button>
+      </div>
+      <div id="graph-view" class="graph-view"><p class="hint">Press B2 to draw the OA code.</p></div>
+    </section>
+
+    <footer id="status" class="status">Loading…</footer>
+    <input type="file" id="file-input" hidden />
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

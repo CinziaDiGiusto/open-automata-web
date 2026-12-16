@@ -1,0 +1,7 @@
+node_modules/
+dist/
+_build/
+public/ocaml/
+out/
+*.install
+.DS_Store

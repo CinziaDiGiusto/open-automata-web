@@ -1,0 +1,6 @@
+(test
+ (name test_core)
+ (libraries oa_core))
+
+(cram
+ (deps %{bin:oatool}))

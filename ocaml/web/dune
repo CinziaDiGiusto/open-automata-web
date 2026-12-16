@@ -1,0 +1,8 @@
+; The page's OCaml: builds oa_web.bc.wasm.js + oa_web.bc.wasm.assets/.
+; `npm run ocaml` copies them into public/ocaml/ for Vite.
+(executable
+ (name oa_web)
+ (modes wasm)
+ (libraries oa_core js_of_ocaml)
+ (preprocess
+  (pps js_of_ocaml-ppx)))

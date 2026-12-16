@@ -1,0 +1,74 @@
+# Build the OCaml (wasm + oatool) and the Vite site, then publish to GitHub Pages.
+# Runs on every push to main: https://cinziadigiusto.github.io/open-automata-web/
+name: Build and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  BINARYEN_VERSION: version_134.a
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up OCaml
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.4"
+
+      - name: Install Binaryen (needed by wasm_of_ocaml)
+        run: |
+          curl -sSL "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/binaryen-${BINARYEN_VERSION}/bin" >> "$GITHUB_PATH"
+
+      - name: Install OCaml dependencies
+        run: opam install -y dune wasm_of_ocaml-compiler js_of_ocaml js_of_ocaml-ppx
+
+      - name: Test OCaml
+        run: opam exec -- dune test
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build site
+        run: |
+          npm ci
+          opam exec -- npm run build
+
+      - name: Upload oatool (Linux binary)
+        uses: actions/upload-artifact@v4
+        with:
+          name: oatool-linux-x86_64
+          path: _build/default/ocaml/bin/oatool.exe
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

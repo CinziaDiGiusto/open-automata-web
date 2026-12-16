@@ -1,0 +1,6 @@
+# OA generated from Erlang module hello (stub)
+# source: 21 lines
+oa hello
+initial s0
+s0 -> s1 : start
+s1 -> s0 : stop
