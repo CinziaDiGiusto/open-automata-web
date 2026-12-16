@@ -156,46 +156,46 @@ dlSvg.addEventListener("click", () => download(baseName("oa") + ".svg", lastSvg,
 // ---------------------------------------------------------------- buttons
 
 const actions = {
-  // B1: Erlang -> OA, into the right editor.
+  // Erlang -> OA, into the right editor.
   async b1() {
-    const text = await callOCaml("erlToOa", panes.erl.editor.getValue(), "B1 Erlang → OA");
+    const text = await callOCaml("erlToOa", panes.erl.editor.getValue(), "Erlang → OA");
     if (text === null) return;
     panes.oa.editor.setValue(text);
     setName("oa", baseName("erl") + ".oa");
-    status("B1: OA code generated");
+    status("OA code generated");
   },
-  // B2: OA -> dot, drawn below and downloadable.
+  // OA -> dot, drawn below and downloadable.
   async b2() {
-    const dot = await callOCaml("oaToDot", panes.oa.editor.getValue(), "B2 OA → dot");
+    const dot = await callOCaml("oaToDot", panes.oa.editor.getValue(), "OA → dot");
     if (dot === null) return;
     const gv = await graphvizReady;
     try {
       lastSvg = gv.dot(dot, "svg");
     } catch (e) {
-      status(`B2: Graphviz could not draw the dot output: ${e.message ?? e}`, "error");
+      status(`OA → dot: Graphviz could not draw the dot output: ${e.message ?? e}`, "error");
       return;
     }
     lastDot = dot;
     graphView.innerHTML = lastSvg;
     dlDot.disabled = dlSvg.disabled = false;
-    status("B2: graph drawn");
+    status("Graph drawn");
   },
-  // B3: compose, replacing the OA editor's text (undo with Ctrl/Cmd+Z).
+  // compose, replacing the OA editor's text (undo with Ctrl/Cmd+Z).
   async b3() {
     const ed = panes.oa.editor;
-    const text = await callOCaml("oaCompose", ed.getValue(), "B3 Compose");
+    const text = await callOCaml("oaCompose", ed.getValue(), "Compose");
     if (text === null) return;
     ed.pushUndoStop();
     ed.executeEdits("compose", [{ range: ed.getModel().getFullModelRange(), text }]);
     ed.pushUndoStop();
-    status("B3: OA code replaced by its composition (Ctrl/Cmd+Z to undo)");
+    status("OA code replaced by its composition (Ctrl/Cmd+Z to undo)");
   },
-  // B4: OA -> CADP, downloaded.
+  // OA -> CADP, downloaded.
   async b4() {
-    const text = await callOCaml("oaToCadp", panes.oa.editor.getValue(), "B4 Export CADP");
+    const text = await callOCaml("oaToCadp", panes.oa.editor.getValue(), "Export CADP");
     if (text === null) return;
     download(baseName("oa") + ".lnt", text);
-    status("B4: CADP file exported");
+    status("CADP file exported");
   },
 };
 

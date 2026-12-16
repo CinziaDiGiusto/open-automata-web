@@ -1,9 +1,9 @@
 (* oatool: run the operations behind the page's buttons in batch mode.
 
-   Pipeline:  INPUT --translate (B1)--> OA --compose (B3) x N--> OA
+   Pipeline:  INPUT --translate--> OA --compose x N--> OA
                  OA --> [--oa]   OA text
-                 OA --> [--dot]  dot (B2)   [--render FMT: run Graphviz]
-                 OA --> [--cadp] CADP (B4)
+                 OA --> [--dot]  dot   [--render FMT: run Graphviz]
+                 OA --> [--cadp] CADP
 
    Usage: oatool [options] INPUT    (dune exec oatool -- --help) *)
 
@@ -28,16 +28,16 @@ let options =
   Arg.align
     [
       ("--from", Arg.String set_from, "erl|oa  kind of INPUT (default: from its extension)");
-      ("--translate", Arg.Unit (fun () -> from := Some `Erl), " INPUT is Erlang: run B1 (Erlang -> OA)");
-      ("--no-translate", Arg.Unit (fun () -> from := Some `Oa), " INPUT is already OA: skip B1");
-      ("--compose", Arg.Unit (fun () -> incr compose), " run B3 (compose) on the OA; repeat to run it again");
+      ("--translate", Arg.Unit (fun () -> from := Some `Erl), " INPUT is Erlang: translate it to OA");
+      ("--no-translate", Arg.Unit (fun () -> from := Some `Oa), " INPUT is already OA: skip the translation");
+      ("--compose", Arg.Unit (fun () -> incr compose), " compose the OA; repeat to compose several times");
       ("--oa", Arg.String (fun f -> oa := File f), "FILE  write the OA text to FILE (on by default)");
       ("--no-oa", Arg.Unit (fun () -> oa := Off), " do not write the OA text");
-      ("--dot", Arg.String (fun f -> dot := File f), "FILE  run B2 and write the dot graph to FILE");
+      ("--dot", Arg.String (fun f -> dot := File f), "FILE  convert the OA to dot and write it to FILE");
       ( "--render",
         Arg.String (fun f -> render := Some f),
         "FMT  also run Graphviz `dot -TFMT` (svg, pdf, png...) on the dot file; implies --dot" );
-      ("--cadp", Arg.String (fun f -> cadp := File f), "FILE  run B4 and write the CADP (LNT) text to FILE");
+      ("--cadp", Arg.String (fun f -> cadp := File f), "FILE  export the OA to CADP (LNT) and write it to FILE");
       ( "--all",
         Arg.Unit
           (fun () ->
@@ -107,18 +107,18 @@ let run input =
   in
   if !render <> None && !dot = Off then dot := Default;
   let src = read_input input in
-  let oa_text = if kind = `Erl then step "translate (B1)" Oa_core.erl_to_oa src else src in
+  let oa_text = if kind = `Erl then step "Erlang -> OA" Oa_core.erl_to_oa src else src in
   let oa_text =
     let r = ref oa_text in
     for _ = 1 to !compose do
-      r := step "compose (B3)" Oa_core.oa_compose !r
+      r := step "compose" Oa_core.oa_compose !r
     done;
     !r
   in
   if !oa <> Off then write "OA" (resolve input ".oa" !oa) oa_text;
   if !dot <> Off then begin
     let target = resolve input ".dot" !dot in
-    write "dot" target (step "dot (B2)" Oa_core.oa_to_dot oa_text);
+    write "dot" target (step "OA -> dot" Oa_core.oa_to_dot oa_text);
     match (!render, target) with
     | None, _ -> ()
     | Some _, None -> failwith "--render needs the dot graph in a file: give --dot FILE or -d DIR"
@@ -128,7 +128,7 @@ let run input =
         log "render: %s" cmd;
         if Sys.command cmd <> 0 then raise (Step_error ("render", "Graphviz `dot` failed (is it installed?)"))
   end;
-  if !cadp <> Off then write "CADP" (resolve input ".lnt" !cadp) (step "CADP (B4)" Oa_core.oa_to_cadp oa_text)
+  if !cadp <> Off then write "CADP" (resolve input ".lnt" !cadp) (step "export CADP" Oa_core.oa_to_cadp oa_text)
 
 let () =
   (try Arg.parse_argv Sys.argv options (fun f ->

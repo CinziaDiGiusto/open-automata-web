@@ -13,10 +13,10 @@ The buttons call OCaml functions, compiled to WebAssembly with [wasm_of_ocaml](h
 
 | Button | What it does | OCaml function (`ocaml/core/oa_core.ml`) |
 |---|---|---|
-| **B1** Erlang → OA | translates the Erlang code into the OA editor | `erl_to_oa` |
-| **B2** OA → dot | converts the OA code to dot and draws it below. The graph can be downloaded as `.dot` or `.svg` | `oa_to_dot` |
-| **B3** Compose | replaces the OA code by what the function returns (Ctrl/Cmd+Z undoes it) | `oa_compose` |
-| **B4** Export CADP | downloads the OA code converted to CADP (`.lnt`) | `oa_to_cadp` |
+| **Erlang → OA** | translates the Erlang code into the OA editor | `erl_to_oa` |
+| **OA → dot** | converts the OA code to dot and draws it below. The graph can be downloaded as `.dot` or `.svg` | `oa_to_dot` |
+| **Compose** | replaces the OA code by what the function returns (Ctrl/Cmd+Z undoes it) | `oa_compose` |
+| **Export CADP** | downloads the OA code converted to CADP (`.lnt`) | `oa_to_cadp` |
 
 > All four functions are **stubs** for now.
 
@@ -67,10 +67,10 @@ npm run dev          # build the OCaml to wasm, then serve the page at http://lo
 `oatool` runs the code behind the buttons on a file, from the command line. Run it from the repository root without installing it; `dune exec` builds it first if needed:
 
 ```sh
-dune exec oatool -- examples/hello.erl                    # B1: print the OA on stdout
+dune exec oatool -- examples/hello.erl                    # Erlang → OA, printed on stdout
 dune exec oatool -- --all -d out examples/hello.erl       # out/hello.oa, out/hello.dot, out/hello.lnt
 dune exec oatool -- --compose --dot - --no-oa examples/hello.erl | dot -Tsvg > hello.svg
-dune exec oatool -- --from oa --compose examples/hello.oa # start from OA: no B1
+dune exec oatool -- --from oa --compose examples/hello.oa # start from OA: no translation
 dune exec oatool -- --help
 ```
 
@@ -83,20 +83,20 @@ oatool [options] INPUT
 `INPUT` is an Erlang (`.erl`) or OA (`.oa`) file, or `-` for stdin, in which case `--from` is needed. The pipeline is:
 
 ```
-INPUT ──B1──▶ OA ──B3 (×N)──▶ OA ──▶ OA text  (--oa)
-                                  ├──B2──▶ dot      (--dot)  [──▶ svg/pdf/png  (--render)]
-                                  └──B4──▶ CADP     (--cadp)
+INPUT ──translate──▶ OA ──compose (×N)──▶ OA ──▶ OA text  (--oa)
+                                              ├──to dot──▶ dot      (--dot)  [──▶ svg/pdf/png  (--render)]
+                                              └──to CADP─▶ CADP    (--cadp)
 ```
 
 | Option | Step | Default |
 |---|---|---|
 | `--from erl\|oa` | kind of `INPUT` | from the extension |
-| `--translate` / `--no-translate` | B1: Erlang → OA (same as `--from erl` / `--from oa`) | on for `.erl` |
-| `--compose` | B3. Repeat it to apply B3 several times | off |
+| `--translate` / `--no-translate` | “Erlang → OA” button (same as `--from erl` / `--from oa`) | on for `.erl` |
+| `--compose` | “Compose” button. Repeat it to compose several times | off |
 | `--oa FILE` / `--no-oa` | write the OA text | on, to stdout |
-| `--dot FILE` | B2: write the dot graph | off |
+| `--dot FILE` | “OA → dot” button: write the dot graph | off |
 | `--render FMT` | run Graphviz `dot -TFMT` on the dot file (`svg`, `pdf`, `png`…). Needs `dot` installed (`brew install graphviz`); implies `--dot` | off |
-| `--cadp FILE` | B4: write the CADP (LNT) text | off |
+| `--cadp FILE` | “Export CADP” button: write the CADP (LNT) text | off |
 | `--all` | turn on the OA, dot and CADP outputs | |
 | `-d DIR`, `--outdir DIR` | outputs with no `FILE` go to `DIR/<input base name>.{oa,dot,lnt}` instead of stdout | |
 | `-v` | print each step on stderr | |

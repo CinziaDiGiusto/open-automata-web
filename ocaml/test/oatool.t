@@ -5,7 +5,7 @@ oatool runs the pipeline in batch mode.
   > main() -> ok.
   > END
 
-B1 only, OA on stdout:
+Translation only, OA on stdout:
 
   $ oatool m.erl
   # OA generated from Erlang module m (stub)
@@ -23,7 +23,7 @@ Every step, into a directory:
   m.lnt
   m.oa
 
-An OA input skips B1:
+An OA input skips the translation:
 
   $ oatool --no-oa --dot - out/m.oa
   digraph oa {
@@ -44,5 +44,5 @@ Errors give exit status 1:
   m.txt: cannot tell whether INPUT is Erlang or OA; use --from erl or --from oa
   [1]
   $ printf '' > empty.erl; oatool empty.erl
-  empty.erl: translate (B1): the Erlang source is empty
+  empty.erl: Erlang -> OA: the Erlang source is empty
   [1]
