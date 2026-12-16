@@ -60,6 +60,16 @@
     </section>
 
     <footer id="status" class="status">Loading…</footer>
+    <dialog id="save-dialog" aria-labelledby="save-title">
+      <form method="dialog">
+        <h2 id="save-title">Save as</h2>
+        <label>File name <input id="save-name" type="text" required pattern=".*\S.*" spellcheck="false" autocomplete="off" /></label>
+        <menu>
+          <button type="button" id="save-cancel">Cancel</button>
+          <button value="save" id="save-ok">Save</button>
+        </menu>
+      </form>
+    </dialog>
     <input type="file" id="file-input" hidden />
     <script type="module" src="./src/main.js"></script>
   </body>

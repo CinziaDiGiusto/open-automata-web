@@ -156,11 +156,64 @@ fileInput.addEventListener("change", async () => {
   status(`Loaded ${file.name}`);
 });
 
+// Save: the native "Save as" dialog where the browser has one (Chrome,
+// Edge), otherwise a dialog of the page that asks for the name, then a
+// download. The chosen name becomes the editor's file name.
+const saveDialog = document.getElementById("save-dialog");
+const saveName = document.getElementById("save-name");
+document.getElementById("save-cancel").addEventListener("click", () => saveDialog.close("cancel"));
+
+// The name typed in the page's dialog, or null if cancelled.
+function askName(suggested) {
+  return new Promise((resolve) => {
+    saveDialog.returnValue = "";
+    saveName.value = suggested;
+    saveDialog.addEventListener("close", () => resolve(saveDialog.returnValue === "save" ? saveName.value : null), {
+      once: true,
+    });
+    saveDialog.showModal();
+    const dot = suggested.lastIndexOf(".");
+    saveName.setSelectionRange(0, dot > 0 ? dot : suggested.length);
+  });
+}
+
+// Trimmed, no path separators, with the extension if it has none.
+function fixName(name, ext) {
+  name = name.trim().replace(/[\\/:]/g, "_");
+  return /\.[^.]+$/.test(name) ? name : name + ext;
+}
+
+async function saveAs(key) {
+  const { ext } = panes[key];
+  const text = panes[key].editor.getValue();
+  const suggested = panes[key].nameEl.textContent;
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: suggested,
+        types: [{ description: key === "erl" ? "Erlang" : "Open automata", accept: { "text/plain": [ext] } }],
+      });
+      const w = await handle.createWritable();
+      await w.write(text);
+      await w.close();
+      setName(key, handle.name);
+      status(`Saved ${handle.name}`);
+      return;
+    } catch (e) {
+      if (e.name === "AbortError") return status("Save cancelled");
+      // SecurityError and the like (e.g. inside a frame): use the page's dialog
+    }
+  }
+  const typed = await askName(suggested);
+  if (typed === null) return status("Save cancelled");
+  const name = fixName(typed, ext);
+  download(name, text);
+  setName(key, name);
+  status(`Saved ${name}`);
+}
+
 document.querySelectorAll("[data-save]").forEach((btn) =>
-  btn.addEventListener("click", () => {
-    const key = btn.dataset.save;
-    download(panes[key].nameEl.textContent, panes[key].editor.getValue());
-  }),
+  btn.addEventListener("click", () => saveAs(btn.dataset.save).catch((e) => status(`Save: ${e.message ?? e}`, "error"))),
 );
 
 // ---------------------------------------------------------------- OCaml
