@@ -1,5 +1,7 @@
 (test
  (name test_core)
+ (deps
+  (glob_files %{project_root}/examples/*.oa))
  (libraries oa_core))
 
 (cram

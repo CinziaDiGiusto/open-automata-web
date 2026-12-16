@@ -1,0 +1,27 @@
+# Figure 5 of the paper: the coordinator C_G of the global type
+#   G = mu t. c->s:{ req. s->c:resp. t,  quit. end }
+# and the participant automata of its projections (Definition 4).
+
+oa C_G
+holes c, s
+initial g0
+final g2
+g0 -> g1 : {c: s!req,  s: c?req}  / c->s:req
+g1 -> g0 : {s: c!resp, c: s?resp} / s->c:resp
+g0 -> g2 : {c: s!quit, s: c?quit} / c->s:quit
+
+oa Client
+initial c0
+final c2
+c0 -> c1 : s!req
+c1 -> c0 : s?resp
+c0 -> c2 : s!quit
+
+oa Server
+initial s0
+final s2
+s0 -> s1 : c?req
+s1 -> s0 : c!resp
+s0 -> s2 : c?quit
+
+oa System = C_G[Client/c, Server/s]

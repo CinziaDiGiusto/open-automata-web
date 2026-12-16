@@ -4,6 +4,8 @@ import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import { Graphviz } from "@hpcc-js/wasm-graphviz";
 import { erlangLanguage, erlangConfig } from "./erlang-lang.js";
 import { initErlangSyntax } from "./erlang-syntax.js";
+import { oaLanguage, oaConfig } from "./oa-lang.js";
+import { initOaSyntax } from "./oa-syntax.js";
 import { createGraphZoom } from "./graph-zoom.js";
 import { svgToPdf } from "./svg-pdf.js";
 import "./style.css";
@@ -23,6 +25,9 @@ function status(msg, kind = "info") {
 monaco.languages.register({ id: "erlang", extensions: [".erl", ".hrl"] });
 monaco.languages.setMonarchTokensProvider("erlang", erlangLanguage);
 monaco.languages.setLanguageConfiguration("erlang", erlangConfig);
+monaco.languages.register({ id: "oa", extensions: [".oa"] });
+monaco.languages.setMonarchTokensProvider("oa", oaLanguage);
+monaco.languages.setLanguageConfiguration("oa", oaConfig);
 
 const SAMPLE_ERL = `-module(hello).
 -export([main/0]).
@@ -32,6 +37,26 @@ main() ->
     receive
         hi -> ok
     end.
+`;
+
+// examples/buffer.oa, shortened (Figures 1 and 2 of the paper).
+const SAMPLE_OA = `# A one-place buffer between a producer and a consumer.
+# The format is described in help/OA-format.md.
+
+oa Buffer
+holes P, Q
+initial b0
+final b0
+b0 -> b1 : {P: send} / push
+b1 -> b0 : {Q: recv} / pop
+
+oa Producer                     # closed: no holes
+initial p0
+final p0
+p0 -> p1 : send                 # a bare action has the empty hole map
+p1 -> p0 : compute
+
+oa BP = Buffer[Producer/P]      # press Compose to expand it
 `;
 
 const STORE = "oa-workbench:";
@@ -57,14 +82,14 @@ const panes = {
     nameEl: document.getElementById("oa-name"),
     editor: monaco.editor.create(document.getElementById("oa-editor"), {
       ...editorOpts,
-      language: "plaintext",
-      value: localStorage.getItem(STORE + "oa") ?? "",
+      language: "oa",
+      value: localStorage.getItem(STORE + "oa") ?? SAMPLE_OA,
     }),
   },
 };
 
 for (const [key, p] of Object.entries(panes)) {
-  p.nameEl.textContent = localStorage.getItem(STORE + key + ":name") ?? (key === "erl" ? "hello.erl" : "hello.oa");
+  p.nameEl.textContent = localStorage.getItem(STORE + key + ":name") ?? (key === "erl" ? "hello.erl" : "buffer.oa");
   p.editor.onDidChangeModelContent(() => localStorage.setItem(STORE + key, p.editor.getValue()));
 }
 
@@ -131,6 +156,14 @@ const oaLibReady = new Promise((resolve, reject) => {
     else if (Date.now() - t0 > 15000) reject(new Error("the OCaml wasm module did not load"));
     else setTimeout(poll, 20);
   })();
+});
+
+// OA errors: squiggles in the right editor, count in the status bar.
+let oaErrors = 0;
+initOaSyntax(monaco, panes.oa.editor, oaLibReady, (n) => {
+  if (n > 0) status(`OA: ${n} error${n > 1 ? "s" : ""} (hover the red squiggles)`, "error");
+  else if (oaErrors > 0) status("OA: no errors");
+  oaErrors = n;
 });
 
 async function callOCaml(method, input, label) {
@@ -205,6 +238,10 @@ const actions = {
     const ed = panes.oa.editor;
     const text = await callOCaml("oaCompose", ed.getValue(), "Compose");
     if (text === null) return;
+    if (text === ed.getValue()) {
+      status("Nothing to compose: write a composition such as  oa S = M[A/j, B/k]");
+      return;
+    }
     ed.pushUndoStop();
     ed.executeEdits("compose", [{ range: ed.getModel().getFullModelRange(), text }]);
     ed.pushUndoStop();

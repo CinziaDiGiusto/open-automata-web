@@ -1,0 +1,23 @@
+# Figure 4 of the paper (Counterexample.v): each participant agrees with
+# M separately, yet the composition accepts no word.
+
+oa M
+holes P, Q
+initial m0
+final m3, m4
+m0 -> m1 : {P: a} / a
+m0 -> m2 : {P: b} / b
+m1 -> m3 : {Q: a} / a
+m2 -> m4 : {Q: b} / b
+
+oa S_P                          # can only do a, forever
+initial u
+final u
+u -> u : a
+
+oa S_Q                          # can only do b, forever
+initial u
+final u
+u -> u : b
+
+oa Sys = M[S_P/P, S_Q/Q]        # reaches no final state

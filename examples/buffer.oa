@@ -1,0 +1,23 @@
+# Figures 1 and 2 of the paper: a one-place buffer between a producer and
+# a consumer.
+
+oa Buffer
+holes P, Q
+initial b0
+final b0
+b0 -> b1 : {P: send} / push
+b1 -> b0 : {Q: recv} / pop
+
+oa Producer                     # closed: no holes
+initial p0
+final p0
+p0 -> p1 : send                 # a bare action has the empty hole map
+p1 -> p0 : compute
+
+oa Consumer
+initial c0
+final c0
+c0 -> c0 : recv
+
+oa BP = Buffer[Producer/P]                     # Figure 2
+oa System = Buffer[Producer/P, Consumer/Q]     # fill, left to right

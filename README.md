@@ -14,11 +14,34 @@ The buttons call OCaml functions, compiled to WebAssembly with [wasm_of_ocaml](h
 | Button | What it does | OCaml function (`ocaml/core/oa_core.ml`) |
 |---|---|---|
 | **Erlang → OA** | translates the Erlang code into the OA editor | `erl_to_oa` |
-| **OA → dot** | converts the OA code to dot and draws it below. The graph can be zoomed (−, +, the percentage label for 100%, Fit, or Ctrl/Cmd + wheel) and panned by dragging, and downloaded as `.dot` or as a vector `.pdf` (converted from Graphviz's SVG in the browser with jsPDF and svg2pdf.js, since the wasm Graphviz cannot write PDF) | `oa_to_dot` |
-| **Compose** | replaces the OA code by what the function returns (Ctrl/Cmd+Z undoes it) | `oa_compose` |
+| **OA → dot** | converts the OA code to dot and draws it below (every automaton of the file, compositions included, one box each). The graph can be zoomed (−, +, the percentage label for 100%, Fit, or Ctrl/Cmd + wheel) and panned by dragging, and downloaded as `.dot` or as a vector `.pdf` (converted from Graphviz's SVG in the browser with jsPDF and svg2pdf.js, since the wasm Graphviz cannot write PDF) | `oa_to_dot` |
+| **Compose** | replaces each composition `oa X = M[S/k, …]` by the automaton it denotes (Ctrl/Cmd+Z undoes it) | `oa_compose` |
 | **Export CADP** | downloads the OA code converted to CADP (`.lnt`) | `oa_to_cadp` |
 
-> All four functions are **stubs** for now.
+> `erl_to_oa` and `oa_to_cadp` are still **stubs**.
+
+The OA editor checks the code as you type: errors and warnings are squiggles, and hovering the dots under an automaton's name shows a summary (states, transitions, holes; closed, 1-synchronous, deterministic).
+
+## The OA format
+
+The OA format follows the Rocq formalisation (`open-automata/coordination/rocq/OA.v`); see [help/OA-format.md](help/OA-format.md) for the grammar and the design choices. Examples are in [examples/](examples/) (`buffer.oa`, `counterexample.oa`, `coord.oa`, from Figures 1, 2, 4 and 5 of the paper).
+
+```
+oa Buffer                                   # an automaton
+holes P, Q
+initial b0
+final b0
+b0 -> b1 : {P: send} / push                 # hole map {P ↦ send}, emitted action push
+b1 -> b0 : {Q: recv} / pop
+
+oa Producer                                 # closed: no holes
+initial p0
+final p0
+p0 -> p1 : send                             # bare action: empty hole map
+p1 -> p0 : compute
+
+oa BP = Buffer[Producer/P]                  # composition M[S/k]; Compose expands it
+```
 
 The same functions are available on the command line through [`oatool`](#batch-mode-oatool).
 
