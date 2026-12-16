@@ -699,30 +699,44 @@ let translate (m : modul) : result =
   List.iter
     (fun (f, n) -> if not (Hashtbl.mem funs (f, n)) then fail "%s/%d is exported but not defined" f n)
     m.exports;
-  let w =
-    {
-      m;
-      funs;
-      parts = Hashtbl.create 8;
-      by_site = Hashtbl.create 8;
-      queue = Queue.create ();
-      registry = Hashtbl.create 8;
-      hints = Hashtbl.create 8;
-      notes = Hashtbl.create 8;
-      root_notes = Hashtbl.create 8;
-    }
+  (* Phase 1, leaving out the exported functions in [skip] *)
+  let run skip =
+    total_states := 0;
+    let w =
+      {
+        m;
+        funs;
+        parts = Hashtbl.create 8;
+        by_site = Hashtbl.create 8;
+        queue = Queue.create ();
+        registry = Hashtbl.create 8;
+        hints = Hashtbl.create 8;
+        notes = Hashtbl.create 8;
+        root_notes = Hashtbl.create 8;
+      }
+    in
+    List.iter (fun (f, n) -> if not (List.mem f skip) then analyse_root w (f, n)) m.exports;
+    while not (Queue.is_empty w.queue) do
+      let p = Queue.pop w.queue in
+      if not p.analysed then analyse_participant w p
+    done;
+    let all = List.init (Hashtbl.length w.parts) (Hashtbl.find w.parts) in
+    let spawned f = List.exists (fun p -> p.proot = None && match p.target with Local (g, _) -> g = f | Lambda _ -> false) all in
+    (w, all, spawned, List.sort_uniq compare (List.filter_map (fun (f, _) -> if spawned f then Some f else None) m.exports))
   in
-  (* Phase 1 *)
-  List.iter (analyse_root w) m.exports;
-  while not (Queue.is_empty w.queue) do
-    let p = Queue.pop w.queue in
-    if not p.analysed then analyse_participant w p
-  done;
-  let all = List.init (Hashtbl.length w.parts) (Hashtbl.find w.parts) in
+  (* An exported function that is also spawned is represented by the spawned
+     process, so its root copy is dropped. Its spawns must not count either:
+     with another self() they would make the spawned processes' arguments
+     unknown. So analyse again without those roots, until the set is stable
+     (at most a few rounds; otherwise keep every root). *)
+  let rec settle skip k =
+    let ((_, _, _, sp) as r) = run skip in
+    if sp = skip then r else if k = 0 then run [] else settle sp (k - 1)
+  in
+  let w, all, spawned, _ = settle [] 4 in
   (* participants: the spawned processes, and the exported functions that
      send or receive a message, unless they are also spawned (then the
      spawned process stands for them) *)
-  let spawned f = List.exists (fun p -> p.proot = None && match p.target with Local (g, _) -> g = f | Lambda _ -> false) all in
   let communicates p = List.exists (fun (_, l, _) -> match l with ASend _ | ARecv _ -> true | _ -> false) p.nfa.edges in
   let parts =
     List.filter (fun p -> match p.proot with None -> true | Some f -> communicates p && not (spawned f)) all

@@ -142,6 +142,15 @@ let () =
   check "spawn in a loop: one participant" (contains wk "#   worker: spawned at line 14" && not (contains wk "worker_2"));
   check "fun spawned: named after its variable" (contains wk "#   server: spawned at line 8, runs a fun");
   check "recursion: the server loops" (has_line wk "s1 -> s0 : worker!done");
+  (* the chorer examples (G. Genovese): translate, and the OA has no errors
+     (checking it computes the compositions; the composed text is not read
+     back, as barber.erl gives 35 MB) *)
+  Sys.readdir "../../examples/chorer" |> Array.to_list |> List.sort compare
+  |> List.filter (fun f -> Filename.check_suffix f ".erl")
+  |> List.iter (fun f ->
+         match erl_file ("chorer/" ^ f) with
+         | oa -> check ("chorer/" ^ f ^ " has no errors") (errors oa = [])
+         | exception Failure m -> check ("chorer/" ^ f ^ " translates: " ^ m) false);
   let hello = erl_file "hello.erl" in
   check "hello.erl: exported functions that send are participants"
     (contains hello "#   main: exported function main/0" && contains hello "#   dummy: exported function dummy/1");

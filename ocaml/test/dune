@@ -2,7 +2,8 @@
  (name test_core)
  (deps
   (glob_files %{project_root}/examples/*.oa)
-  (glob_files %{project_root}/examples/*.erl))
+  (glob_files %{project_root}/examples/*.erl)
+  (glob_files %{project_root}/examples/chorer/*.erl))
  (libraries oa_core))
 
 (cram

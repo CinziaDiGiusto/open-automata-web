@@ -353,13 +353,26 @@ let sort_hmap binds = List.sort (fun (a, _) (b, _) -> compare a b) binds
 
 let one_sync a = List.for_all (fun t -> List.length t.lbl.eta <= 1) a.trans
 
+(* Hash tables keyed by states or transitions: the generic Hashtbl.hash
+   looks at 10 meaningful values only, so composed (nested tuple) states
+   that differ deep inside would all collide. *)
+module Deep (T : sig type t end) = Hashtbl.Make (struct
+  type t = T.t
+  let equal = ( = )
+  let hash x = Hashtbl.hash_param 1000 4000 x
+end)
+module StH = Deep (struct type t = state end)
+module PairH = Deep (struct type t = state * state end)
+module TrH = Deep (struct type t = trans end)
+module SlH = Deep (struct type t = state * label end)
+
 let deterministic a =
-  let seen = Hashtbl.create 64 in
+  let seen = SlH.create 64 in
   List.for_all
     (fun t ->
-      match Hashtbl.find_opt seen (t.src, t.lbl) with
+      match SlH.find_opt seen (t.src, t.lbl) with
       | Some d -> d = t.dst
-      | None -> Hashtbl.add seen (t.src, t.lbl) t.dst; true)
+      | None -> SlH.add seen (t.src, t.lbl) t.dst; true)
     a.trans
 
 let summary a =
@@ -468,55 +481,67 @@ let explicit (b : block) (decls : decl list) : diag list * oa option =
    appended to them: M[S1/j1][S2/j2] has states (m,s1,s2). *)
 let plug ?(flat = false) (m : oa) (s : oa) (k : string) : oa =
   let pair sc sp = match (flat, sc) with true, T l -> T (l @ [ sp ]) | _ -> T [ sc; sp ] in
-  let outgoing a =
-    let h = Hashtbl.create 64 in
-    List.iter (fun t -> Hashtbl.replace h t.src (t :: Option.value (Hashtbl.find_opt h t.src) ~default:[])) a.trans;
-    fun st -> List.rev (Option.value (Hashtbl.find_opt h st) ~default:[])
+  (* the states of m and of s are numbered once; the product works on
+     pairs of numbers, and builds each tuple state once *)
+  let intern a =
+    let ids = StH.create 64 and names = ref [] and n = ref 0 in
+    let id st =
+      match StH.find_opt ids st with
+      | Some i -> i
+      | None -> StH.add ids st !n; names := st :: !names; incr n; !n - 1
+    in
+    let out = Hashtbl.create 64 in
+    List.iter (fun t -> let i = id t.src in Hashtbl.replace out i ((t.lbl, id t.dst) :: Option.value (Hashtbl.find_opt out i) ~default:[])) a.trans;
+    let init = id a.init in
+    let final = List.map id a.final in
+    let names = Array.of_list (List.rev !names) in
+    let out = Array.init (Array.length names) (fun i -> List.rev (Option.value (Hashtbl.find_opt out i) ~default:[])) in
+    (init, final, names, out)
   in
-  let out_m = outgoing m and out_s = outgoing s in
+  let m0, mfin, mname, mout = intern m and s0, sfin, sname, sout = intern s in
   let visited = Hashtbl.create 64 in
   let order = ref [] in
   let queue = Queue.create () in
   let visit x =
-    if not (Hashtbl.mem visited x) then (
-      Hashtbl.add visited x ();
-      order := x :: !order;
-      Queue.add x queue)
+    match Hashtbl.find_opt visited x with
+    | Some st -> st
+    | None ->
+        let st = pair mname.(fst x) sname.(snd x) in
+        Hashtbl.add visited x st;
+        order := (x, st) :: !order;
+        Queue.add (x, st) queue;
+        st
   in
   let trans = ref [] in
-  let seen = Hashtbl.create 64 in
-  let add t =
-    if not (Hashtbl.mem seen t) then (
-      Hashtbl.add seen t ();
-      trans := t :: !trans)
-  in
-  visit (m.init, s.init);
+  ignore (visit (m0, s0));
   while not (Queue.is_empty queue) do
-    let sc, sp = Queue.pop queue in
+    let (i, j), src = Queue.pop queue in
+    (* the same transition can come out twice: keep the first *)
+    let seen = Hashtbl.create 8 in
+    let add lbl x =
+      if not (Hashtbl.mem seen (lbl, x)) then (
+        Hashtbl.add seen (lbl, x) ();
+        trans := { src; lbl; dst = visit x } :: !trans)
+    in
     List.iter
-      (fun tm ->
-        match List.assoc_opt k tm.lbl.eta with
+      (fun ((lm : label), dm) ->
+        match List.assoc_opt k lm.eta with
         | Some b ->
             List.iter
-              (fun ts ->
-                if ts.lbl.alpha = b then begin
-                  let eta = sort_hmap (List.remove_assoc k tm.lbl.eta @ ts.lbl.eta) in
-                  add { src = pair sc sp; lbl = { eta; alpha = tm.lbl.alpha }; dst = pair tm.dst ts.dst };
-                  visit (tm.dst, ts.dst)
-                end)
-              (out_s sp)
-        | None ->
-            add { src = pair sc sp; lbl = tm.lbl; dst = pair tm.dst sp };
-            visit (tm.dst, sp))
-      (out_m sc)
+              (fun ((ls : label), ds) ->
+                if ls.alpha = b then
+                  add { eta = sort_hmap (List.remove_assoc k lm.eta @ ls.eta); alpha = lm.alpha } (dm, ds))
+              sout.(j)
+        | None -> add lm (dm, j))
+      mout.(i)
   done;
   let states = List.rev !order in
   {
     name = m.name ^ "[" ^ s.name ^ "/" ^ k ^ "]";
     holes = List.filter (( <> ) k) m.holes @ s.holes;
-    states = List.map (fun (a, b) -> pair a b) states;
+    states = List.map snd states;
     init = pair m.init s.init;
-    final = List.filter_map (fun (a, b) -> if List.mem a m.final && List.mem b s.final then Some (pair a b) else None) states;
+    final = List.filter_map (fun ((i, j), st) -> if List.mem i mfin && List.mem j sfin then Some st else None) states;
     trans = List.rev !trans;
   }
 

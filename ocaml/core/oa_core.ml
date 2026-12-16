@@ -44,20 +44,22 @@ let oa_to_dot (oa : string) : string =
       let ind = if single then "  " else "    " in
       if single then Printf.bprintf b "  label=%s;\n  labelloc=t;\n" (dot_string a.name)
       else Printf.bprintf b "  subgraph cluster_%d {\n    label=%s;\n" i (dot_string a.name);
-      let id = Hashtbl.create 64 in
+      let id = Syntax.StH.create 64 in
+      let fin = Syntax.StH.create 16 in
+      List.iter (fun s -> Syntax.StH.replace fin s ()) a.final;
       List.iteri
         (fun n s ->
           let name = Printf.sprintf "n%d_%d" i n in
-          Hashtbl.add id s name;
+          Syntax.StH.add id s name;
           let label = Syntax.string_of_state s in
           Printf.bprintf b "%s%s [label=%s%s%s];\n" ind name (dot_string label)
             (if String.length label > 4 then ", shape=ellipse" else "")
-            (if List.mem s a.final then ", peripheries=2" else ""))
+            (if Syntax.StH.mem fin s then ", peripheries=2" else ""))
         a.states;
-      Printf.bprintf b "%sinit%d [shape=point, width=0.08];\n%sinit%d -> %s;\n" ind i ind i (Hashtbl.find id a.init);
+      Printf.bprintf b "%sinit%d [shape=point, width=0.08];\n%sinit%d -> %s;\n" ind i ind i (Syntax.StH.find id a.init);
       List.iter
         (fun (t : Syntax.trans) ->
-          Printf.bprintf b "%s%s -> %s [label=%s];\n" ind (Hashtbl.find id t.src) (Hashtbl.find id t.dst)
+          Printf.bprintf b "%s%s -> %s [label=%s];\n" ind (Syntax.StH.find id t.src) (Syntax.StH.find id t.dst)
             (dot_string (Syntax.string_of_label ~sep:"\u{21A6}" ~slash:"/" t.lbl)))
         a.trans;
       if not single then Buffer.add_string b "  }\n")
@@ -154,17 +156,20 @@ let oa_to_cadp (oa : string) : string =
   (* states numbered breadth-first from the initial state, in the order of
      the transitions, then the unreachable ones: the same automaton always
      gives the same file, composed by Compose or not *)
-  let num = Hashtbl.create 64 in
-  let add s = if not (Hashtbl.mem num s) then Hashtbl.add num s (Hashtbl.length num) in
+  let num = Syntax.StH.create 64 in
+  let add s = if not (Syntax.StH.mem num s) then Syntax.StH.add num s (Syntax.StH.length num) in
+  let out = Syntax.StH.create 64 in
+  List.iter
+    (fun (t : Syntax.trans) -> Syntax.StH.replace out t.src (t :: Option.value (Syntax.StH.find_opt out t.src) ~default:[]))
+    a.trans;
   let q = Queue.create () in
   add a.init;
   Queue.add a.init q;
   while not (Queue.is_empty q) do
     let s = Queue.pop q in
     List.iter
-      (fun (t : Syntax.trans) ->
-        if t.src = s && not (Hashtbl.mem num t.dst) then (add t.dst; Queue.add t.dst q))
-      a.trans
+      (fun (t : Syntax.trans) -> if not (Syntax.StH.mem num t.dst) then (add t.dst; Queue.add t.dst q))
+      (List.rev (Option.value (Syntax.StH.find_opt out s) ~default:[]))
   done;
   List.iter add a.states;
   let states = a.states in
@@ -172,8 +177,8 @@ let oa_to_cadp (oa : string) : string =
   Printf.bprintf b "des (0, %d, %d)\n" (List.length a.trans) (List.length states);
   List.iter
     (fun (t : Syntax.trans) ->
-      Printf.bprintf b "(%d, %s, %d)\n" (Hashtbl.find num t.src)
+      Printf.bprintf b "(%d, %s, %d)\n" (Syntax.StH.find num t.src)
         (aut_label (Syntax.string_of_label t.lbl))
-        (Hashtbl.find num t.dst))
+        (Syntax.StH.find num t.dst))
     a.trans;
   Buffer.contents b

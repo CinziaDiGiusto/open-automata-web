@@ -105,6 +105,8 @@ document.querySelectorAll("[data-load]").forEach((btn) => btn.addEventListener("
 // Open ▾ in the Erlang pane: the .erl files of examples/ (bundled at build
 // time), or a local file.
 const ERL_EXAMPLES = import.meta.glob("../examples/*.erl", { query: "?raw", import: "default", eager: true });
+// The examples of chorer by Gabriele Genovese (see examples/chorer/README.md).
+const CHORER_EXAMPLES = import.meta.glob("../examples/chorer/*.erl", { query: "?raw", import: "default", eager: true });
 const openBtn = document.getElementById("erl-open");
 const openMenu = document.getElementById("erl-open-menu");
 
@@ -124,16 +126,22 @@ function menuItem(label, onChoose) {
   return b;
 }
 
-for (const path of Object.keys(ERL_EXAMPLES).sort()) {
-  const name = path.split("/").pop();
-  openMenu.append(
-    menuItem(name, () => {
-      panes.erl.editor.setValue(ERL_EXAMPLES[path]);
-      setName("erl", name);
-      status(`Opened example ${name}`);
-    }),
-  );
+function exampleItems(files) {
+  for (const path of Object.keys(files).sort()) {
+    const name = path.split("/").pop();
+    openMenu.append(
+      menuItem(name, () => {
+        panes.erl.editor.setValue(files[path]);
+        setName("erl", name);
+        status(`Opened example ${name}`);
+      }),
+    );
+  }
 }
+exampleItems(ERL_EXAMPLES);
+openMenu.append(Object.assign(document.createElement("hr"), { role: "separator" }));
+openMenu.append(Object.assign(document.createElement("div"), { className: "menu-heading", textContent: "chorer (G. Genovese)" }));
+exampleItems(CHORER_EXAMPLES);
 openMenu.append(Object.assign(document.createElement("hr"), { role: "separator" }));
 openMenu.append(menuItem("Local file…", () => openLocal("erl")));
 
