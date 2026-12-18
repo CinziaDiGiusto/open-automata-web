@@ -177,10 +177,14 @@ let () =
   check "chorer/ping.erl is rejected"
     (match erl_file "chorer/ping.erl" with _ -> false | exception Failure m -> contains m "line 25: pong sends kill to a process that cannot be determined");
   (* a process that sends to itself is rejected *)
-  check "hello.erl sends to itself"
-    (match erl_file "hello.erl" with
+  check "chorer/unknown.erl sends to itself"
+    (match erl_file "chorer/unknown.erl" with
     | _ -> false
-    | exception Failure m -> contains m "line 21: dummy sends msg to itself" && contains m "also: line 21: main sends msg to itself");
+    | exception Failure m -> contains m "line 13: main sends msg to itself");
+  check "all self-sends are listed"
+    (match Oa_core.erl_to_oa "-module(m).\n-export([main/0]).\nmain() ->\n  self() ! a,\n  self() ! b.\n" with
+    | _ -> false
+    | exception Failure m -> contains m "line 4: main sends a to itself" && contains m "also: line 5: main sends b to itself");
   check "self() ! hi is rejected"
     (match Oa_core.erl_to_oa "-module(m).\n-export([main/0]).\nmain() ->\n  self() ! hi,\n  receive hi -> ok end.\n" with
     | _ -> false

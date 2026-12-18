@@ -236,7 +236,7 @@ A function without a name, used as a value: it can be bound to a variable, passe
 
 ## Example
 
-[`examples/hello.erl`](../examples/hello.erl):
+A module that uses these constructs (the translation to OA rejects it, since a process sends a message to itself):
 
 ```erlang
 -module(hello).
