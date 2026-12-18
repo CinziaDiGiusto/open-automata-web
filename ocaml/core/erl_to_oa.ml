@@ -14,7 +14,9 @@
    2. translate: syntax tree -> [result], the open automata. Phase 1
       executes the exported functions and the participants abstractly and
       builds one ε-automaton per process; phase 2 resolves the
-      destinations and the receives; phase 3 removes ε moves, minimises,
+      destinations and the receives, builds the network configuration
+      (who sends what to whom) and rejects the programs where a process
+      sends a message to itself; phase 3 removes ε moves, minimises,
       and builds the mailboxes and the coordinator;
    3. print_oa:  [result] -> OA text. *)
 
@@ -640,10 +642,17 @@ let st i = O.S (Printf.sprintf "s%d" i)
 
 (* -------------------------------------------------------------- result *)
 
+(* The network configuration: who sends which message to whom. A link
+   is [guessed] when all its sends have an unknown destination. *)
+type link = { sender : int; receiver : int; tag : string; lines : int list; guessed : bool }
+
+type network = link list  (* sorted by sender, receiver, tag *)
+
 (* What the translation produces, and print_oa writes. *)
 type result = {
   modname : string;
   participants : participant list;
+  network : network;
   header_notes : (int * string) list;  (* line, text *)
   automata : O.oa list;  (* one per participant, in the same order *)
   buffers : O.oa list;  (* one per participant, in the same order *)
@@ -668,6 +677,22 @@ let print_oa (r : result) : string =
           Printf.bprintf b "#   %s: spawned at line %d%s\n" p.pname p.site.line
             (match p.target with Local (f, n) -> Printf.sprintf ", runs %s/%d" f n | Lambda _ -> ", runs a fun"))
     parts;
+  let pname q = (List.find (fun p -> p.pid = q) parts).pname in
+  if r.network <> [] then begin
+    Printf.bprintf b "# Network (sender -> receiver: messages):\n";
+    let rec groups = function
+      | [] -> []
+      | l :: _ as ls ->
+          let same, rest = List.partition (fun x -> x.sender = l.sender && x.receiver = l.receiver) ls in
+          same :: groups rest
+    in
+    List.iter
+      (fun ls ->
+        let l = List.hd ls in
+        Printf.bprintf b "#   %s -> %s: %s\n" (pname l.sender) (pname l.receiver)
+          (String.concat ", " (List.map (fun x -> if x.guessed then x.tag ^ " (guessed)" else x.tag) ls)))
+      (groups r.network)
+  end;
   if notes <> [] then begin
     Printf.bprintf b "# Notes:\n";
     List.iter (fun (l, s) -> Printf.bprintf b "#   line %d: %s\n" l s) notes
@@ -770,25 +795,41 @@ let translate (m : modul) : result =
   let accepts p tag =
     List.exists (fun (_, l, _) -> match l with ARecv None -> true | ARecv (Some t) -> t = tag | _ -> false) p.nfa.edges
   in
+  (* the receivers of a send, and whether they are a guess *)
   let resolve p (d, tag, line) =
     match d with
-    | DPid q when kept q -> [ q ]
+    | DPid q when kept q -> ([ q ], false)
     | DPid q ->
         let f = Option.value (Hashtbl.find w.parts q).proot ~default:"?" in
         note w line "%s sends %s to the process of exported function %s, which neither sends nor receives (not a participant): not recorded" p.pname tag f;
-        []
+        ([], false)
     | DExt ->
         note w line "%s sends %s to the process of an exported function (not a participant): not recorded" p.pname tag;
-        []
-    | DName a when Hashtbl.mem w.registry a && kept (Hashtbl.find w.registry a) -> [ Hashtbl.find w.registry a ]
+        ([], false)
+    | DName a when Hashtbl.mem w.registry a && kept (Hashtbl.find w.registry a) -> ([ Hashtbl.find w.registry a ], false)
     | DName _ | DUnknown ->
-        let cands = List.filter (fun q -> accepts q tag) parts in
-        let cands = if cands = [] then parts else cands in
-        let names = List.map (fun q -> q.pname) cands in
-        note w line "%s sends %s to an unknown process: sent to %s" p.pname tag (String.concat ", " names);
-        List.map (fun q -> q.pid) cands
+        (* a guess: the participants that accept the tag (or all of them),
+           but never the sender itself *)
+        let others = List.filter (fun q -> q.pid <> p.pid) parts in
+        let accepting = List.filter (fun q -> accepts q tag) others in
+        let cands = if accepting = [] then others else accepting in
+        (* without the exclusion, the guess would have included the sender *)
+        let mine = accepts p tag || not (List.exists (fun q -> accepts q tag) parts) in
+        if cands = [] then (
+          note w line "%s sends %s to an unknown process, and there is no other participant: not recorded" p.pname tag;
+          ([], true))
+        else (
+          note w line "%s sends %s to an unknown process: sent to %s%s" p.pname tag
+            (String.concat ", " (List.map (fun q -> q.pname) cands))
+            (if mine then " (not to itself)" else "");
+          (List.map (fun q -> q.pid) cands, true))
   in
-  let comms = Hashtbl.create 16 in  (* (sender, receiver, tag) *)
+  (* the network configuration *)
+  let links = Hashtbl.create 16 in  (* (sender, receiver, tag) -> lines, guessed *)
+  let add_link key line guessed =
+    let lines, g = Option.value (Hashtbl.find_opt links key) ~default:([], true) in
+    Hashtbl.replace links key ((if List.mem line lines then lines else line :: lines), g && guessed)
+  in
   List.iter
     (fun p ->
       p.nfa.edges <-
@@ -797,17 +838,38 @@ let translate (m : modul) : result =
             match l with
             | ASend (d, tag, line) -> (
                 match resolve p (d, tag, line) with
-                | [] -> [ (s, Eps, t) ]
-                | rs ->
+                | [], _ -> [ (s, Eps, t) ]
+                | rs, guessed ->
                     List.map
                       (fun r ->
-                        Hashtbl.replace comms (p.pid, r, tag) ();
+                        add_link (p.pid, r, tag) line guessed;
                         (s, A (O.Send (name r, tag)), t))
                       rs)
             | _ -> [ (s, l, t) ])
           p.nfa.edges)
     parts;
-  let comms = List.sort compare (Hashtbl.fold (fun k () acc -> k :: acc) comms []) in
+  let network =
+    Hashtbl.fold
+      (fun (sender, receiver, tag) (lines, guessed) acc ->
+        { sender; receiver; tag; lines = List.sort compare lines; guessed } :: acc)
+      links []
+    |> List.sort (fun a b -> compare (a.sender, a.receiver, a.tag) (b.sender, b.receiver, b.tag))
+  in
+  (* a process that sends messages to itself is not supported *)
+  (match
+     List.sort compare
+       (List.concat_map
+          (fun l -> if l.sender = l.receiver then List.map (fun ln -> (ln, name l.sender, l.tag)) l.lines else [])
+          network)
+   with
+  | [] -> ()
+  | (ln, p, m) :: rest ->
+      fail "line %d: %s sends %s to itself: programs where a process sends messages to itself are not supported%s" ln p m
+        (if rest = [] then ""
+         else
+           Printf.sprintf " (also: %s)"
+             (String.concat "; " (List.map (fun (ln, p, m) -> Printf.sprintf "line %d: %s sends %s to itself" ln p m) rest))));
+  let comms = List.map (fun l -> (l.sender, l.receiver, l.tag)) network in
   let incoming p = List.filter_map (fun (s, r, m) -> if r = p.pid then Some (s, m) else None) comms in
   let outgoing p = List.filter_map (fun (s, r, m) -> if s = p.pid then Some (r, m) else None) comms in
   (* Phase 3: each participant *)
@@ -847,16 +909,12 @@ let translate (m : modul) : result =
     let forward =
       List.concat_map
         (fun x ->
-          List.filter_map
-            (fun (r, m) -> if r = p.pid then None else Some (tr x [ (me, O.Send (name r, m)) ] (O.Int (me, name r, m)) x))
-            out)
+          List.map (fun (r, m) -> tr x [ (me, O.Send (name r, m)) ] (O.Int (me, name r, m)) x) out)
         states
     in
     let store =
       List.map
-        (fun (s, m) ->
-          if s = p.pid then tr empty [ (me, O.Send (me, m)) ] (O.Int (me, me, m)) (full (s, m))
-          else tr empty [] (O.Int (name s, me, m)) (full (s, m)))
+        (fun (s, m) -> tr empty [] (O.Int (name s, me, m)) (full (s, m)))
         inc
     in
     let deliver =
@@ -873,7 +931,7 @@ let translate (m : modul) : result =
       List.map
         (fun (s, r, m) ->
           let a = O.Int (name s, name r, m) in
-          if s = r then tr [ (name s, a) ] a else tr [ (name s, a); (name r, a) ] a)
+          tr [ (name s, a); (name r, a) ] a)
         comms
     in
     let deliveries =
@@ -900,6 +958,7 @@ let translate (m : modul) : result =
   {
     modname = m.mname;
     participants = parts;
+    network;
     header_notes = notes;
     automata = List.map part_oa parts;
     buffers = List.map buffer_oa parts;

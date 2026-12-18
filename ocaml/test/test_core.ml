@@ -148,12 +148,34 @@ let () =
   Sys.readdir "../../examples/chorer" |> Array.to_list |> List.sort compare
   |> List.filter (fun f -> Filename.check_suffix f ".erl")
   |> List.iter (fun f ->
+         let self_sends = [ "hello.erl"; "hof.erl"; "unknown.erl" ] in
          match erl_file ("chorer/" ^ f) with
-         | oa -> check ("chorer/" ^ f ^ " has no errors") (errors oa = [])
-         | exception Failure m -> check ("chorer/" ^ f ^ " translates: " ^ m) false);
-  let hello = erl_file "hello.erl" in
-  check "hello.erl: exported functions that send are participants"
-    (contains hello "#   main: exported function main/0" && contains hello "#   dummy: exported function dummy/1");
+         | oa ->
+             check ("chorer/" ^ f ^ " has no errors") (errors oa = []);
+             check ("chorer/" ^ f ^ " is rejected (sends to itself)") (not (List.mem f self_sends))
+         | exception Failure m ->
+             check ("chorer/" ^ f ^ " translates: " ^ m) (List.mem f self_sends && contains m "to itself"));
+  (* the network configuration *)
+  check "network: ping -> pong" (has_line pp "#   ping -> pong: finished, ping");
+  check "network: a guessed link" (has_line pp "#   pong -> ping: pong (guessed)");
+  let cping = erl_file "chorer/ping.erl" in
+  check "a guess never includes the sender"
+    (not (contains cping "#   pong -> pong") && contains cping "sent to ping (not to itself)");
+  (* a process that sends to itself is rejected *)
+  check "hello.erl sends to itself"
+    (match erl_file "hello.erl" with
+    | _ -> false
+    | exception Failure m -> contains m "line 21: dummy sends msg to itself" && contains m "also: line 21: main sends msg to itself");
+  check "self() ! hi is rejected"
+    (match Oa_core.erl_to_oa "-module(m).\n-export([main/0]).\nmain() ->\n  self() ! hi,\n  receive hi -> ok end.\n" with
+    | _ -> false
+    | exception Failure m -> contains m "line 4: main sends hi to itself");
+  let two =
+    Oa_core.erl_to_oa
+      "-module(t).\n-export([main/0, other/0]).\nmain() -> receive hi -> ok end.\nother() -> receive _ -> ok end.\n"
+  in
+  check "exported functions that receive are participants"
+    (contains two "#   main: exported function main/0" && contains two "#   other: exported function other/0");
   check "no participant" (fails Oa_core.erl_to_oa "-module(m).\n-export([main/0]).\nmain() -> ok.\n");
   (* an exported function that sends is a participant; children reach it through self() *)
   let root =
@@ -246,7 +268,7 @@ client(S) ->
       check (n ^ ": composed OA has no errors") (errors composed = []);
       check (n ^ ": CADP export of the text") (contains (Oa_core.oa_to_cadp text) "des (0, ");
       check (n ^ ": CADP export after Compose") (Oa_core.oa_to_cadp composed = Oa_core.oa_to_cadp text))
-    [ ("pingpong", pp); ("workers", wk); ("big", bt); ("hello", oa); ("hello.erl", hello); ("root", root) ];
+    [ ("pingpong", pp); ("workers", wk); ("big", bt); ("hello", oa); ("two", two); ("root", root) ];
 
   (* CADP (AUT) export *)
   let aut f = Oa_core.oa_to_cadp (read_file ("../../examples/" ^ f)) in

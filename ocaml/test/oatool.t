@@ -15,6 +15,8 @@ Translation only, OA on stdout:
   # Participants (one per spawn site, and the exported functions that communicate):
   #   s: spawned at line 4, runs a fun
   #   p_5: spawned at line 5, runs a fun
+  # Network (sender -> receiver: messages):
+  #   p_5 -> s: hi
   
   # ---- participants
   

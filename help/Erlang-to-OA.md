@@ -14,6 +14,11 @@ composition       oa P_mb = buffer_P[P/P] for each participant P
                   oa system = coordinator[P_mb/P, ...]
 ```
 
+The header comment lists the participants and the **network configuration**: who sends which messages to whom, one line per sender and receiver, for example `#   ping -> pong: finished, ping`. A message marked `(guessed)` comes only from sends whose destination is unknown (see Destinations).
+
+**A process must not send messages to itself.** The translation builds the network first and stops with an error if a participant sends to itself, for example `self() ! m`:
+`line 21: dummy sends msg to itself: programs where a process sends messages to itself are not supported`.
+
 A message from P to Q travels like this, in **one** step of `system`:
 P performs `Q!m`, its buffer forwards it as `P->Q:m`, the coordinator passes it on, and the buffer of Q stores it. Later, in another step, the buffer of Q delivers the message to Q (`dlv_Q_P_m`), and Q performs `P?m`.
 
@@ -76,8 +81,6 @@ Names: the function (`pong`, `main`), or for a spawned fun the variable that rec
 | coordinator | `{S: S->R:m, R: S->R:m} / S->R:m` | a message goes from the buffer of S to the buffer of R |
 | coordinator | `{R: dlv_R_S_m} / dlv_R_S_m` | the buffer of R delivers a message |
 
-A message to oneself is stored in the same step as the send: `{P: P!m} / P->P:m`, with only the hole P in the coordinator.
-
 **Buffers have size 1.** A sender waits while the receiver's buffer is full. The states of the buffer of P are `empty` and `(S,m)` (holding m from S); only `empty` is final.
 
 ### Messages
@@ -97,7 +100,7 @@ The translation follows pids, not data:
 - `self()`, the result of a spawn, the arguments of spawned functions and of local calls, funs and their captured variables;
 - registered names: `register(a, Pid)` then `a ! m` or `whereis(a) ! m`.
 
-A destination that cannot be followed (a pid received in a message, for example) is **unknown**. The message then goes to every participant that has a receive accepting its tag (or to every participant if none does). The header comment lists these cases. A message to an exported function that is not a participant is dropped and listed too.
+A destination that cannot be followed (a pid received in a message, for example) is **unknown**. The message then goes to every other participant that has a receive accepting its tag (or to every other participant if none does): a guess never includes the sender, so it never makes a self-send. The header comment lists these cases. A message to an exported function that is not a participant is dropped and listed too.
 
 ### Control flow
 
@@ -114,4 +117,5 @@ Each participant is then simplified: internal steps are removed, only reachable 
 - a syntax error: `line N: ...`;
 - no `-export`, or an exported function that is not defined;
 - no participant: no process is spawned and no exported function sends or receives a message;
+- a process that sends a message to itself (`line N: P sends m to itself: ...`);
 - more than 100 000 states while inlining calls.
