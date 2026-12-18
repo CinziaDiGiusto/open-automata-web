@@ -6,6 +6,8 @@ A single web page for working with open automata (OA):
 - **left half, bottom:** the OA editor;
 - **right half:** the graph of the OA code.
 
+The separators between the three parts can be dragged (or moved with the arrow keys once focused; double-click puts them back in the middle). Their position is remembered.
+
 In the Erlang editor, **Open ▾** opens one of the `.erl` files of [examples/](examples/) (bundled into the page at build time; [examples/chorer/](examples/chorer/) holds the examples of [chorer](https://github.com/gabrielegenovese/chorer/tree/master/examples) by Gabriele Genovese) or a local file; the OA editor can **Load** a local file. Both can **Save** their contents to disk under a name you choose: Chrome and Edge show the native "Save as" dialog (name and folder), other browsers ask for the name and download the file. The chosen name becomes the editor's file name, also used by the `.dot`, `.pdf` and `.aut` downloads.
 
 The Erlang editor marks syntax errors with red squiggles as you type; hovering one shows its message. Parsing is done in the browser by [tree-sitter-erlang](https://github.com/WhatsApp/tree-sitter-erlang), the grammar used by the Erlang Language Platform, compiled to wasm. Both editors are also kept in the browser's local storage, so a reload loses nothing. On a first visit both editors are empty: use **Open ▾** to start from an example.

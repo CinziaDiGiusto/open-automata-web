@@ -46,22 +46,34 @@ button:disabled { opacity: 0.5; cursor: default; }
 .actions button:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
 
 /* left half: Erlang editor on top, OA editor below; right half: graph */
+/* the sizes (in fr) are set by the splitters (main.js) */
 .workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 0.5rem;
+  grid-template-columns: minmax(0, var(--left, 1fr)) 0.5rem minmax(0, var(--right, 1fr));
   padding: 0.5rem;
   min-height: 0;
 }
 .editors {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 0.5rem;
+  grid-template-rows: minmax(0, var(--top, 1fr)) 0.5rem minmax(0, var(--bottom, 1fr));
   min-height: 0;
 }
+.splitter { position: relative; touch-action: none; }
+.splitter-v { cursor: col-resize; }
+.splitter-h { cursor: row-resize; }
+/* a thin line in the middle of the gap, shown on hover, drag and focus */
+.splitter::after { content: ""; position: absolute; border-radius: 2px; background: transparent; }
+.splitter-v::after { top: 0; bottom: 0; left: calc(50% - 1.5px); width: 3px; }
+.splitter-h::after { left: 0; right: 0; top: calc(50% - 1.5px); height: 3px; }
+.splitter:hover::after, .splitter.dragging::after, .splitter:focus-visible::after { background: var(--accent); }
+.splitter:focus-visible { outline: none; }
+body.resizing-x, body.resizing-x * { cursor: col-resize !important; user-select: none; }
+body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select: none; }
 @media (max-width: 800px) {
   body { height: auto; min-height: 100vh; }
-  .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: 80vh 60vh; }
+  .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: 80vh 0.5rem 60vh; }
+  .editors { grid-template-rows: minmax(0, 1fr) 0.5rem minmax(0, 1fr); }
+  .splitter { pointer-events: none; }
 }
 
 .pane, .graph {
@@ -84,6 +96,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .pane-title { font-weight: 600; font-size: 0.85rem; }
 .file-name { flex: 1; color: var(--muted); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .graph .pane-head .pane-title { flex: 1; }
+.graph .pane-head { flex-wrap: wrap; row-gap: 0.3rem; }
 
 .editor { flex: 1; min-height: 0; }
 

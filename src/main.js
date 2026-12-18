@@ -102,6 +102,72 @@ function openLocal(key) {
 
 document.querySelectorAll("[data-load]").forEach((btn) => btn.addEventListener("click", () => openLocal(btn.dataset.load)));
 
+// Splitters: the vertical one between the editors and the graph, the
+// horizontal one between the Erlang and the OA editors. Drag, or use the
+// arrow keys when focused; double-click goes back to half. The position
+// is kept in local storage.
+function splitter(el, { container, axis, first, second, key }) {
+  const LIMIT = [0.15, 0.85];
+  const set = (f) => {
+    f = Math.min(LIMIT[1], Math.max(LIMIT[0], f));
+    container.style.setProperty(first, `${f}fr`);
+    container.style.setProperty(second, `${1 - f}fr`);
+    el.setAttribute("aria-valuenow", String(Math.round(f * 100)));
+    localStorage.setItem(STORE + key, String(f));
+  };
+  // the pointer is on the middle of the splitter: the first track ends half
+  // the splitter's size before it (padding of the container excluded)
+  const fraction = (e) => {
+    const r = container.getBoundingClientRect();
+    const cs = getComputedStyle(container);
+    const gap = axis === "x" ? el.offsetWidth : el.offsetHeight;
+    const [start, size, pos] =
+      axis === "x"
+        ? [r.left + parseFloat(cs.paddingLeft), r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), e.clientX]
+        : [r.top + parseFloat(cs.paddingTop), r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), e.clientY];
+    return (pos - start - gap / 2) / (size - gap);
+  };
+  const saved = parseFloat(localStorage.getItem(STORE + key));
+  set(Number.isFinite(saved) ? saved : 0.5);
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    el.classList.add("dragging");
+    document.body.classList.add(`resizing-${axis}`);
+    const move = (ev) => set(fraction(ev));
+    const up = () => {
+      el.classList.remove("dragging");
+      document.body.classList.remove(`resizing-${axis}`);
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  });
+  el.addEventListener("dblclick", () => set(0.5));
+  el.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 0.1 : 0.02;
+    const cur = parseFloat(container.style.getPropertyValue(first));
+    const back = axis === "x" ? "ArrowLeft" : "ArrowUp";
+    const fwd = axis === "x" ? "ArrowRight" : "ArrowDown";
+    if (e.key === back) set(cur - step);
+    else if (e.key === fwd) set(cur + step);
+    else if (e.key === "Home") set(LIMIT[0]);
+    else if (e.key === "End") set(LIMIT[1]);
+    else return;
+    e.preventDefault();
+  });
+}
+splitter(document.getElementById("split-v"), {
+  container: document.querySelector(".workspace"), axis: "x", first: "--left", second: "--right", key: "split-x",
+});
+splitter(document.getElementById("split-h"), {
+  container: document.querySelector(".editors"), axis: "y", first: "--top", second: "--bottom", key: "split-y",
+});
+
 // Open ▾ in the Erlang pane: the .erl files of examples/ (bundled at build
 // time), or a local file.
 const ERL_EXAMPLES = import.meta.glob("../examples/*.erl", { query: "?raw", import: "default", eager: true });
