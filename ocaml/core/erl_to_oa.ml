@@ -14,9 +14,10 @@
    2. translate: syntax tree -> [result], the open automata. Phase 1
       executes the exported functions and the participants abstractly and
       builds one ε-automaton per process; phase 2 resolves the
-      destinations and the receives, builds the network configuration
-      (who sends what to whom) and rejects the programs where a process
-      sends a message to itself; phase 3 removes ε moves, minimises,
+      destinations and the receives, and builds the network configuration
+      (who sends what to whom); it rejects the programs where the
+      destination of a send cannot be computed (no dynamic networks) and
+      those where a process sends a message to itself; phase 3 removes ε moves, minimises,
       and builds the mailboxes and the coordinator;
    3. print_oa:  [result] -> OA text. *)
 
@@ -642,9 +643,8 @@ let st i = O.S (Printf.sprintf "s%d" i)
 
 (* -------------------------------------------------------------- result *)
 
-(* The network configuration: who sends which message to whom. A link
-   is [guessed] when all its sends have an unknown destination. *)
-type link = { sender : int; receiver : int; tag : string; lines : int list; guessed : bool }
+(* The network configuration: who sends which message to whom. *)
+type link = { sender : int; receiver : int; tag : string; lines : int list }
 
 type network = link list  (* sorted by sender, receiver, tag *)
 
@@ -690,7 +690,7 @@ let print_oa (r : result) : string =
       (fun ls ->
         let l = List.hd ls in
         Printf.bprintf b "#   %s -> %s: %s\n" (pname l.sender) (pname l.receiver)
-          (String.concat ", " (List.map (fun x -> if x.guessed then x.tag ^ " (guessed)" else x.tag) ls)))
+          (String.concat ", " (List.map (fun x -> x.tag) ls)))
       (groups r.network)
   end;
   if notes <> [] then begin
@@ -792,44 +792,35 @@ let translate (m : modul) : result =
     parts;
   let name pid = (Hashtbl.find w.parts pid).pname in
   (* Phase 2: destinations *)
-  let accepts p tag =
-    List.exists (fun (_, l, _) -> match l with ARecv None -> true | ARecv (Some t) -> t = tag | _ -> false) p.nfa.edges
-  in
-  (* the receivers of a send, and whether they are a guess *)
+  (* the receivers of a send: Ok [] when it goes outside the participants
+     (not recorded), Error reason when it cannot be computed *)
   let resolve p (d, tag, line) =
+    let outside what =
+      note w line "%s sends %s to %s (not a participant): not recorded" p.pname tag what;
+      Ok []
+    in
     match d with
-    | DPid q when kept q -> ([ q ], false)
+    | DPid q when kept q -> Ok [ q ]
     | DPid q ->
-        let f = Option.value (Hashtbl.find w.parts q).proot ~default:"?" in
-        note w line "%s sends %s to the process of exported function %s, which neither sends nor receives (not a participant): not recorded" p.pname tag f;
-        ([], false)
-    | DExt ->
-        note w line "%s sends %s to the process of an exported function (not a participant): not recorded" p.pname tag;
-        ([], false)
-    | DName a when Hashtbl.mem w.registry a && kept (Hashtbl.find w.registry a) -> ([ Hashtbl.find w.registry a ], false)
-    | DName _ | DUnknown ->
-        (* a guess: the participants that accept the tag (or all of them),
-           but never the sender itself *)
-        let others = List.filter (fun q -> q.pid <> p.pid) parts in
-        let accepting = List.filter (fun q -> accepts q tag) others in
-        let cands = if accepting = [] then others else accepting in
-        (* without the exclusion, the guess would have included the sender *)
-        let mine = accepts p tag || not (List.exists (fun q -> accepts q tag) parts) in
-        if cands = [] then (
-          note w line "%s sends %s to an unknown process, and there is no other participant: not recorded" p.pname tag;
-          ([], true))
-        else (
-          note w line "%s sends %s to an unknown process: sent to %s%s" p.pname tag
-            (String.concat ", " (List.map (fun q -> q.pname) cands))
-            (if mine then " (not to itself)" else "");
-          (List.map (fun q -> q.pid) cands, true))
+        outside
+          (Printf.sprintf "the process of exported function %s, which neither sends nor receives"
+             (Option.value (Hashtbl.find w.parts q).proot ~default:"?"))
+    | DExt -> outside "the process of an exported function"
+    | DName a -> (
+        match Hashtbl.find_opt w.registry a with
+        | Some q when kept q -> Ok [ q ]
+        | Some q -> outside (Printf.sprintf "%s, registered as %s" (Option.value (Hashtbl.find w.parts q).proot ~default:"?") a)
+        | None -> Error (Printf.sprintf "no process is registered as %s" a))
+    | DUnknown ->
+        Error "the destination cannot be computed: a pid received in a message, or arguments that differ between spawns"
   in
   (* the network configuration *)
-  let links = Hashtbl.create 16 in  (* (sender, receiver, tag) -> lines, guessed *)
-  let add_link key line guessed =
-    let lines, g = Option.value (Hashtbl.find_opt links key) ~default:([], true) in
-    Hashtbl.replace links key ((if List.mem line lines then lines else line :: lines), g && guessed)
+  let links = Hashtbl.create 16 in  (* (sender, receiver, tag) -> lines *)
+  let add_link key line =
+    let lines = Option.value (Hashtbl.find_opt links key) ~default:[] in
+    Hashtbl.replace links key (if List.mem line lines then lines else line :: lines)
   in
+  let undetermined = ref [] in  (* line, sender, tag, reason *)
   List.iter
     (fun p ->
       p.nfa.edges <-
@@ -838,20 +829,31 @@ let translate (m : modul) : result =
             match l with
             | ASend (d, tag, line) -> (
                 match resolve p (d, tag, line) with
-                | [], _ -> [ (s, Eps, t) ]
-                | rs, guessed ->
+                | Ok [] -> [ (s, Eps, t) ]
+                | Ok rs ->
                     List.map
                       (fun r ->
-                        add_link (p.pid, r, tag) line guessed;
+                        add_link (p.pid, r, tag) line;
                         (s, A (O.Send (name r, tag)), t))
-                      rs)
+                      rs
+                | Error why ->
+                    undetermined := (line, p.pname, tag, why) :: !undetermined;
+                    [ (s, Eps, t) ])
             | _ -> [ (s, l, t) ])
           p.nfa.edges)
     parts;
+  (* a send whose destination cannot be computed: no dynamic networks *)
+  (match List.sort_uniq compare !undetermined with
+  | [] -> ()
+  | (ln, p, m, why) :: rest ->
+      fail "line %d: %s sends %s to a process that cannot be determined (%s): dynamic networks are not supported%s" ln p m why
+        (if rest = [] then ""
+         else
+           Printf.sprintf " (also: %s)"
+             (String.concat "; " (List.map (fun (ln, p, m, _) -> Printf.sprintf "line %d: %s sends %s" ln p m) rest))));
   let network =
     Hashtbl.fold
-      (fun (sender, receiver, tag) (lines, guessed) acc ->
-        { sender; receiver; tag; lines = List.sort compare lines; guessed } :: acc)
+      (fun (sender, receiver, tag) lines acc -> { sender; receiver; tag; lines = List.sort compare lines } :: acc)
       links []
     |> List.sort (fun a b -> compare (a.sender, a.receiver, a.tag) (b.sender, b.receiver, b.tag))
   in

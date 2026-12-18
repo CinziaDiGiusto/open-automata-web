@@ -14,7 +14,7 @@ composition       oa P_mb = buffer_P[P/P] for each participant P
                   oa system = coordinator[P_mb/P, ...]
 ```
 
-The header comment lists the participants and the **network configuration**: who sends which messages to whom, one line per sender and receiver, for example `#   ping -> pong: finished, ping`. A message marked `(guessed)` comes only from sends whose destination is unknown (see Destinations).
+The header comment lists the participants and the **network configuration**: who sends which messages to whom, one line per sender and receiver, for example `#   ping -> pong: finished, ping`. The network is static: every send has a destination the translation can compute (see Destinations).
 
 **A process must not send messages to itself.** The translation builds the network first and stops with an error if a participant sends to itself, for example `self() ! m`:
 `line 21: dummy sends msg to itself: programs where a process sends messages to itself are not supported`.
@@ -22,7 +22,7 @@ The header comment lists the participants and the **network configuration**: who
 A message from P to Q travels like this, in **one** step of `system`:
 P performs `Q!m`, its buffer forwards it as `P->Q:m`, the coordinator passes it on, and the buffer of Q stores it. Later, in another step, the buffer of Q delivers the message to Q (`dlv_Q_P_m`), and Q performs `P?m`.
 
-Example, [examples/pingpong.erl](../examples/pingpong.erl): `ping` sends `{ping, self()}` to the registered process `pong`, which answers `pong`.
+Example, [examples/pingpong.erl](../examples/pingpong.erl): `ping` and `pong` are registered under their names and send to each other by name: `ping` sends `ping` three times, `pong` answers `pong`, and `ping` ends with `finished`.
 
 ```
 oa ping                                   # participant
@@ -60,7 +60,7 @@ Press **Compose** to compute `system`, **OA → dot** to draw everything, **Expo
 
 There are two kinds of participants:
 
-- **Spawned processes.** A process created by `spawn` (also `spawn_link`, `spawn_monitor`, `spawn_opt`), with a fun (`spawn(fun () -> ... end)`, `spawn(fun f/0)`) or a function of the module (`spawn(?MODULE, f, [Args])`, with or without a node). There is **one participant per spawn site**: a spawn executed several times (in a loop, in a recursive function) gives one participant. If the arguments differ between executions, the ones that differ are unknown.
+- **Spawned processes.** A process created by `spawn` (also `spawn_link`, `spawn_monitor`, `spawn_opt`), with a fun (`spawn(fun () -> ... end)`, `spawn(fun f/0)`) or a function of the module (`spawn(?MODULE, f, [Args])`, with or without a node). There is **one participant per spawn site**: a spawn executed several times (in a loop, in a recursive function) gives one participant. If the arguments differ between executions, the ones that differ are unknown (and a send to such a pid is an error, see Destinations).
 - **Exported functions that communicate.** Each exported function runs in a process of its own. If it sends or receives a message, it is a participant, and the processes it spawns can reach it through `self()`. An exported function that is also spawned somewhere is represented only by its spawned process.
 
 An exported function that neither sends nor receives is not a participant: it is only executed to find the spawns, the registered names and the pids it passes. Messages sent to it are dropped, and the header comment lists them.
@@ -100,7 +100,7 @@ The translation follows pids, not data:
 - `self()`, the result of a spawn, the arguments of spawned functions and of local calls, funs and their captured variables;
 - registered names: `register(a, Pid)` then `a ! m` or `whereis(a) ! m`.
 
-A destination that cannot be followed (a pid received in a message, for example) is **unknown**. The message then goes to every other participant that has a receive accepting its tag (or to every other participant if none does): a guess never includes the sender, so it never makes a self-send. The header comment lists these cases. A message to an exported function that is not a participant is dropped and listed too.
+**Dynamic networks are not supported.** A send whose destination cannot be computed is an error: a pid received in a message (`{req, From} -> From ! reply`), a pid argument that differs between the executions of a spawn, or a name that is never registered. To translate such a program, give the processes fixed names with `register` or pass the pids as arguments or captured variables. A message to an exported function that is not a participant is dropped and listed in the header comment.
 
 ### Control flow
 
@@ -117,5 +117,6 @@ Each participant is then simplified: internal steps are removed, only reachable 
 - a syntax error: `line N: ...`;
 - no `-export`, or an exported function that is not defined;
 - no participant: no process is spawned and no exported function sends or receives a message;
+- a send whose destination cannot be computed (`line N: P sends m to a process that cannot be determined (...): dynamic networks are not supported`);
 - a process that sends a message to itself (`line N: P sends m to itself: ...`);
 - more than 100 000 states while inlining calls.

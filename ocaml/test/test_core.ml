@@ -136,31 +136,46 @@ let () =
       "c0 -> c0 : {ping: ping->pong:ping, pong: ping->pong:ping} / ping->pong:ping";
       "c0 -> c0 : {pong: dlv_pong_ping_ping} / dlv_pong_ping_ping";
       "oa system = coordinator[pong_mb/pong, ping_mb/ping]" ];
-  check "registered name resolves (no note for ping's sends)" (not (contains pp "ping sends"));
-  check "unknown destination is reported" (contains pp "pong sends pong to an unknown process: sent to ping");
+  check "registered names resolve (no notes)" (not (contains pp "# Notes"));
   let wk = erl_file "workers.erl" in
-  check "spawn in a loop: one participant" (contains wk "#   worker: spawned at line 14" && not (contains wk "worker_2"));
-  check "fun spawned: named after its variable" (contains wk "#   server: spawned at line 8, runs a fun");
-  check "recursion: the server loops" (has_line wk "s1 -> s0 : worker!done");
+  check "spawn in a loop: one participant" (contains wk "#   worker: spawned at line 16" && not (contains wk "worker_2"));
+  check "fun spawned: named after its variable" (contains wk "#   server: spawned at line 9, runs a fun");
+  check "recursion: the server loops" (has_line wk "s1 -> s0 : main!done");
+  check "register(main, self()) names the root" (has_line wk "#   server -> main: done");
   (* the chorer examples (G. Genovese): translate, and the OA has no errors
      (checking it computes the compositions; the composed text is not read
      back, as barber.erl gives 35 MB) *)
   Sys.readdir "../../examples/chorer" |> Array.to_list |> List.sort compare
   |> List.filter (fun f -> Filename.check_suffix f ".erl")
   |> List.iter (fun f ->
-         let self_sends = [ "hello.erl"; "hof.erl"; "unknown.erl" ] in
+         (* the others send to themselves or to processes that cannot be determined *)
+         let static =
+           [ "async"; "conditional"; "customer"; "foo1"; "foo3"; "foo4"; "foo5"; "foo7"; "foo8"; "forloop"; "funcall";
+             "pass"; "purchase"; "tictacloop"; "tictacstop"; "trick"; "trick2" ]
+         in
+         let ok = List.mem (Filename.chop_suffix f ".erl") static in
          match erl_file ("chorer/" ^ f) with
          | oa ->
              check ("chorer/" ^ f ^ " has no errors") (errors oa = []);
-             check ("chorer/" ^ f ^ " is rejected (sends to itself)") (not (List.mem f self_sends))
+             check ("chorer/" ^ f ^ " should be rejected") ok
          | exception Failure m ->
-             check ("chorer/" ^ f ^ " translates: " ^ m) (List.mem f self_sends && contains m "to itself"));
+             check ("chorer/" ^ f ^ " translates: " ^ m)
+               ((not ok) && (contains m "to itself" || contains m "cannot be determined")));
   (* the network configuration *)
   check "network: ping -> pong" (has_line pp "#   ping -> pong: finished, ping");
-  check "network: a guessed link" (has_line pp "#   pong -> ping: pong (guessed)");
-  let cping = erl_file "chorer/ping.erl" in
-  check "a guess never includes the sender"
-    (not (contains cping "#   pong -> pong") && contains cping "sent to ping (not to itself)");
+  check "network: pong -> ping" (has_line pp "#   pong -> ping: pong");
+  (* a destination that cannot be computed is rejected: no dynamic networks *)
+  let undetermined src sub =
+    match Oa_core.erl_to_oa src with _ -> false | exception Failure m -> contains m sub && contains m "dynamic networks"
+  in
+  check "reply to a pid received in a message"
+    (undetermined
+       "-module(m).\n-export([main/0]).\nmain() ->\n  S = spawn(fun () -> receive {req, From} -> From ! ok end end),\n  S ! {req, self()},\n  receive ok -> ok end.\n"
+       "line 4: s sends ok to a process that cannot be determined");
+  check "send to an unregistered name"
+    (undetermined "-module(m).\n-export([main/0]).\nmain() ->\n  nobody ! hi.\n" "line 4: main sends hi to a process that cannot be determined (no process is registered as nobody)");
+  check "chorer/ping.erl is rejected"
+    (match erl_file "chorer/ping.erl" with _ -> false | exception Failure m -> contains m "line 25: pong sends kill to a process that cannot be determined");
   (* a process that sends to itself is rejected *)
   check "hello.erl sends to itself"
     (match erl_file "hello.erl" with
@@ -180,7 +195,7 @@ let () =
   (* an exported function that sends is a participant; children reach it through self() *)
   let root =
     Oa_core.erl_to_oa
-      "-module(r).\n-export([main/0]).\nmain() ->\n  C = spawn(fun () -> receive {go, P} -> P ! done end end),\n  C ! {go, self()},\n  receive done -> ok end.\n"
+      "-module(r).\n-export([main/0]).\nmain() ->\n  Me = self(),\n  C = spawn(fun () -> receive go -> Me ! done end end),\n  C ! go,\n  receive done -> ok end.\n"
   in
   check "root: main is a participant" (contains root "#   main: exported function main/0");
   check "root: main sends go to c" (has_line root "s0 -> s1 : c!go");
@@ -229,7 +244,7 @@ main() ->
     _ = Fact(3),
     G = fun lists:map/2,
     _ = G(F, L),
-    spawn(?MODULE, client, [Srv]),
+    register(cl, spawn(?MODULE, client, [Srv])),
     try erlang:send(srv, {go, self()}) of
         _ -> ok
     catch
@@ -240,13 +255,13 @@ main() ->
     end,
     catch 1 / 0,
     begin ok end,
-    lists:foreach(fun (P) -> P ! ping end, [Srv]),
+    lists:foreach(fun (_) -> Srv ! {ping, self()} end, [1]),
     if L =:= [] -> ok; true -> ok end,
     ok.
 
 loop() ->
     receive
-        {ping, From} when is_pid(From) -> From ! pong, loop();
+        {ping, From} when is_pid(From) -> cl ! pong, loop();
         stop -> ok
     after ?TIMEOUT -> loop()
     end.

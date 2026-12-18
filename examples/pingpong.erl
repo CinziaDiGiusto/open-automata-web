@@ -1,16 +1,17 @@
-%% Ping-pong: two processes exchange N pings and pongs, then ping stops pong.
+%% Ping-pong: two registered processes exchange N pings and pongs, then
+%% ping stops pong. Each process sends to the other by its registered
+%% name, so the network is static.
 -module(pingpong).
 -export([start/0]).
 
 start() ->
-    Pong = spawn(?MODULE, pong, []),
-    register(pong, Pong),
-    spawn(?MODULE, ping, [3]).
+    register(pong, spawn(?MODULE, pong, [])),
+    register(ping, spawn(?MODULE, ping, [3])).
 
 ping(0) ->
     pong ! finished;
 ping(N) ->
-    pong ! {ping, self()},
+    pong ! ping,
     receive
         pong -> ok
     end,
@@ -20,7 +21,7 @@ pong() ->
     receive
         finished ->
             ok;
-        {ping, Ping} ->
-            Ping ! pong,
+        ping ->
+            ping ! pong,
             pong()
     end.
