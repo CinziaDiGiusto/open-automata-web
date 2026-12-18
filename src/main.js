@@ -110,11 +110,27 @@ const CHORER_EXAMPLES = import.meta.glob("../examples/chorer/*.erl", { query: "?
 const openBtn = document.getElementById("erl-open");
 const openMenu = document.getElementById("erl-open-menu");
 
+// Under the button, aligned on its right edge, down to the bottom of the
+// window at most (the menu scrolls when it is longer).
+function placeMenu() {
+  const r = openBtn.getBoundingClientRect();
+  const top = r.bottom + 4;
+  Object.assign(openMenu.style, {
+    top: `${top}px`,
+    right: `${window.innerWidth - r.right}px`,
+    maxHeight: `${Math.max(120, window.innerHeight - top - 8)}px`,
+  });
+}
+
 function setMenu(open) {
+  if (open) placeMenu();
   openMenu.hidden = !open;
   openBtn.setAttribute("aria-expanded", String(open));
   if (open) openMenu.querySelector("button")?.focus();
 }
+// its fixed position would go stale
+window.addEventListener("resize", () => setMenu(false));
+window.addEventListener("scroll", (e) => { if (!openMenu.contains(e.target)) setMenu(false); }, true);
 
 function menuItem(label, onChoose) {
   const b = Object.assign(document.createElement("button"), { type: "button", textContent: label });
