@@ -13,14 +13,15 @@
       <h1>Open Automata Workbench</h1>
       <div class="actions">
         <button id="new" title="Clear both editors (Ctrl/Cmd+Z in an editor undoes it)">New</button>
-        <button id="b1" title="Translate the Erlang code into open automata: participants, mailboxes, coordinator (right editor)">Erlang → OA</button>
+        <button id="b1" title="Translate the Erlang code into open automata: participants, mailboxes, coordinator (OA editor, below)">Erlang → OA</button>
         <button id="b2" title="Convert the OA code to dot and draw it">OA → dot</button>
         <button id="b3" title="Replace the OA code by its composition">Compose</button>
         <button id="b4" title="Export the composed OA as a CADP .aut file">Export CADP</button>
       </div>
     </header>
 
-    <main class="editors">
+    <main class="workspace">
+    <div class="editors">
       <section class="pane">
         <div class="pane-head">
           <span class="pane-title">Erlang</span>
@@ -42,7 +43,7 @@
         </div>
         <div class="editor" id="oa-editor"></div>
       </section>
-    </main>
+    </div>
 
     <section class="graph">
       <div class="pane-head">
@@ -58,6 +59,7 @@
       </div>
       <div id="graph-view" class="graph-view"><p class="hint">Press “OA → dot” to draw the OA code.</p></div>
     </section>
+    </main>
 
     <footer id="status" class="status">Loading…</footer>
     <dialog id="save-dialog" aria-labelledby="save-title">

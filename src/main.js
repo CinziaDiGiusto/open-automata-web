@@ -63,7 +63,7 @@ for (const [key, p] of Object.entries(panes)) {
   p.editor.onDidChangeModelContent(() => localStorage.setItem(STORE + key, p.editor.getValue()));
 }
 
-// Erlang syntax errors: squiggles in the left editor, count in the status bar.
+// Erlang syntax errors: squiggles in the Erlang editor, count in the status bar.
 let erlErrors = 0;
 initErlangSyntax(monaco, panes.erl.editor, (n) => {
   if (n > 0) status(`Erlang: ${n} syntax error${n > 1 ? "s" : ""} (hover the red squiggles)`, "error");
@@ -236,7 +236,7 @@ const oaLibReady = new Promise((resolve, reject) => {
   })();
 });
 
-// OA errors: squiggles in the right editor, count in the status bar.
+// OA errors: squiggles in the OA editor, count in the status bar.
 let oaErrors = 0;
 initOaSyntax(monaco, panes.oa.editor, oaLibReady, (n) => {
   if (n > 0) status(`OA: ${n} error${n > 1 ? "s" : ""} (hover the red squiggles)`, "error");
@@ -306,7 +306,7 @@ document.getElementById("new").addEventListener("click", () => {
 });
 
 const actions = {
-  // Erlang -> OA, into the right editor.
+  // Erlang -> OA, into the OA editor.
   async b1() {
     const text = await callOCaml("erlToOa", panes.erl.editor.getValue(), "Erlang → OA");
     if (text === null) return;

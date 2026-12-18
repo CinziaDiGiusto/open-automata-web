@@ -16,7 +16,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 
 body {
   display: grid;
-  grid-template-rows: auto minmax(200px, 3fr) minmax(150px, 2fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
 }
 
@@ -45,12 +45,23 @@ button:disabled { opacity: 0.5; cursor: default; }
 .actions button { background: var(--accent); color: #fff; border-color: var(--accent); }
 .actions button:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
 
+/* left half: Erlang editor on top, OA editor below; right half: graph */
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.5rem;
+  padding: 0.5rem;
+  min-height: 0;
+}
 .editors {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.5rem;
-  padding: 0.5rem 0.5rem 0;
   min-height: 0;
+}
+@media (max-width: 800px) {
+  body { height: auto; min-height: 100vh; }
+  .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: 80vh 60vh; }
 }
 
 .pane, .graph {
@@ -62,7 +73,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   border-radius: 6px;
   overflow: hidden;
 }
-.graph { margin: 0.5rem; }
 
 .pane-head {
   display: flex;

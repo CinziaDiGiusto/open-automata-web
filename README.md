@@ -2,8 +2,9 @@
 
 A single web page for working with open automata (OA):
 
-- **left editor:** Erlang code;
-- **right editor:** OA code.
+- **left half, top:** the Erlang editor;
+- **left half, bottom:** the OA editor;
+- **right half:** the graph of the OA code.
 
 In the Erlang editor, **Open ▾** opens one of the `.erl` files of [examples/](examples/) (bundled into the page at build time; [examples/chorer/](examples/chorer/) holds the examples of [chorer](https://github.com/gabrielegenovese/chorer/tree/master/examples) by Gabriele Genovese) or a local file; the OA editor can **Load** a local file. Both can **Save** their contents to disk under a name you choose: Chrome and Edge show the native "Save as" dialog (name and folder), other browsers ask for the name and download the file. The chosen name becomes the editor's file name, also used by the `.dot`, `.pdf` and `.aut` downloads.
 
