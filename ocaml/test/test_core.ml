@@ -150,7 +150,7 @@ let () =
   |> List.iter (fun f ->
          (* the others send to themselves or to processes that cannot be determined *)
          let static =
-           [ "account"; "airline"; "async"; "cauder_airline"; "conditional"; "customer"; "dining"; "foo1"; "foo3"; "foo4";
+           [ "account"; "airline"; "async"; "barber"; "cauder_airline"; "conditional"; "customer"; "dining"; "foo1"; "foo3"; "foo4";
              "foo5"; "foo7"; "foo8"; "forloop"; "funcall"; "ifcases"; "meViolation"; "pass"; "ping"; "producer";
              "purchase"; "serverclient"; "spawn"; "tictacloop"; "tictacstop"; "trick"; "trick2" ]
          in
@@ -188,6 +188,20 @@ let () =
     && has_line acc "s0 -> s2 : client_2?get" && has_line acc "s2 -> s3 : client_2!msg");
   let ifc = erl_file "chorer/ifcases.erl" in
   check "ifcases: a pid from one of several branches" (has_line ifc "#   a -> b: msg" && has_line ifc "#   a -> c: msg");
+  let barber = erl_file "chorer/barber.erl" in
+  check "barber: customers' pids kept in a list"
+    (has_line barber "#   open_barber_shop -> customer: finished, no_room"
+    && has_line barber "#   open_barber_shop -> customer_2: finished, no_room");
+  let lst =
+    Oa_core.erl_to_oa
+      "-module(l).\n-export([main/0]).\nmain() ->\n  A = spawn(fun () -> receive _ -> ok end end),\n  B = spawn(fun () -> receive _ -> ok end end),\n  [H | _] = [A, B],\n  H ! hi.\n"
+  in
+  check "list: an element is one of its values" (has_line lst "#   main -> a: hi" && has_line lst "#   main -> b: hi");
+  let acc =
+    Oa_core.erl_to_oa
+      "-module(l).\n-export([main/0]).\nmain() ->\n  loop([], 2).\nloop(Ps, 0) -> [P ! hi || P <- Ps];\nloop(Ps, N) ->\n  P = spawn(fun () -> receive _ -> ok end end),\n  loop([P | Ps], N - 1).\n"
+  in
+  check "loop: an accumulated pid is seen" (has_line acc "#   main -> p: hi");
   check "send to data is dropped"
     (contains (Oa_core.erl_to_oa "-module(m).\n-export([main/0]).\nmain() ->\n  X = 3,\n  X ! hi,\n  receive _ -> ok end.\n")
        "sends hi to a value that is not a process (the send would fail): not recorded");

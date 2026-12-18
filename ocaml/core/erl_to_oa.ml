@@ -36,7 +36,11 @@ type value =
   | VFun of fn
   | VTuple of value list  (* a tuple: messages carry pids this way *)
   | VOneOf of int list  (* one of these participants (sorted, at least 2): branches that meet *)
-  | VData  (* certainly not a process: a number, a string, a list... *)
+  | VList of value list
+      (* a list: what its elements can be (distinct values; [] for the empty
+         list); its length is not known *)
+  | VData  (* certainly not a process: a number, a string... *)
+  | VNone  (* no value yet: what a recursive call returns before its first result *)
   | VUnknown
 
 and fn =
@@ -54,22 +58,23 @@ let key_of = function
   | VAtom a -> KAtom a
   | VFun (Lambda (e, _, _, _)) -> KFun e.id
   | VFun (Local (f, n)) -> KLocal (f, n)
-  | VTuple _ | VOneOf _ | VData | VUnknown -> KUnk
+  | VTuple _ | VList _ | VOneOf _ | VData | VNone | VUnknown -> KUnk
 
 let rec same_value a b =
   match (a, b) with
   | VFun (Lambda (e1, _, _, _)), VFun (Lambda (e2, _, _, _)) -> e1.id = e2.id
   | VFun (Local (f, n)), VFun (Local (g, m)) -> f = g && n = m
   | VFun _, _ | _, VFun _ -> false
-  | VTuple xs, VTuple ys -> List.length xs = List.length ys && List.for_all2 same_value xs ys
-  | VTuple _, _ | _, VTuple _ -> false
+  | VTuple xs, VTuple ys | VList xs, VList ys -> List.length xs = List.length ys && List.for_all2 same_value xs ys
+  | (VTuple _ | VList _), _ | _, (VTuple _ | VList _) -> false
   | _ -> a = b
 
 (* The value a message carries to another process: pids, atoms and tuples
    of them (funs are not followed; tuples are cut at depth 4). *)
 let rec msg_value ?(depth = 0) = function
   | VTuple vs when depth < 4 -> VTuple (List.map (msg_value ~depth:(depth + 1)) vs)
-  | (VPid _ | VExt | VAtom _ | VOneOf _ | VData) as v -> v
+  | VList vs when depth < 4 -> VList (List.map (msg_value ~depth:(depth + 1)) vs)
+  | (VPid _ | VExt | VAtom _ | VOneOf _ | VData | VNone) as v -> v
   | _ -> VUnknown
 
 (* ------------------------------------------------------------- automata *)
@@ -111,7 +116,17 @@ type participant = {
   mutable analysed : bool;
 }
 
-type frame = { key : string * int * key_val list; entry : int; exit : int }
+(* A call being analysed. Its recursive calls jump back to [entry]; when
+   they bring values the body has not seen ([args] joined), or when its
+   result grows ([ret]), the body is analysed again ([again]). *)
+type frame = {
+  key : string * int * key_val list;
+  entry : int;
+  exit : int;
+  mutable args : value list;
+  mutable ret : value;
+  mutable again : bool;
+}
 
 type ctx = {
   self : value;
@@ -183,21 +198,37 @@ let rec pattern_vars (p : expr) acc =
   | Match (a, b) -> pattern_vars a (pattern_vars b acc)
   | _ -> acc
 
+(* What an element of a list can be. *)
+let rec elem = function [] -> VNone | v :: vs -> List.fold_left join_two v vs
+
+(* The values of two lists' elements, without repeats; more than 6 are
+   merged into one. *)
+and union xs ys =
+  let u = List.fold_left (fun acc y -> if List.exists (same_value y) acc then acc else acc @ [ y ]) xs ys in
+  if List.length u > 6 then [ elem u ] else u
+
 (* Binds the variables of pattern [p] matched against value [v]. *)
-let rec bind env (p : expr) (v : value) : env =
+and bind env (p : expr) (v : value) : env =
   match (p.d, v) with
   | Var "_", _ -> env
   | Var x, _ -> if List.mem_assoc x env then env else (x, v) :: env
   | Match (a, b), _ -> bind (bind env a v) b v
   | Tuple ps, VTuple vs when List.length ps = List.length vs -> List.fold_left2 bind env ps vs
+  | List (ps, tail), VList es ->
+      (* every element pattern gets what an element can be; the tail is a list of the same *)
+      let el = elem es in
+      let env = List.fold_left (fun env p -> bind env p el) env ps in
+      Option.fold ~none:env ~some:(fun t -> bind env t v) tail
   | _ -> List.fold_left (fun env x -> if List.mem_assoc x env then env else (x, VUnknown) :: env) env (pattern_vars p [])
 
 (* Joins the environments at the end of branches: a variable keeps its
    value if all branches agree. *)
-let rec join_two a b =
+and join_two a b =
   if same_value a b then a
   else
     match (a, b) with
+    | VNone, v | v, VNone -> v
+    | VList xs, VList ys -> VList (union xs ys)
     | (VPid _ | VOneOf _), (VPid _ | VOneOf _) ->
         let ps = function VPid p -> [ p ] | VOneOf ps -> ps | _ -> [] in
         VOneOf (List.sort_uniq compare (ps a @ ps b))
@@ -217,13 +248,24 @@ let join_env (base : env) (envs : env list) : env =
           else None)
         e0
 
+(* Values nested deeper than 4 are cut (unknown), so that loops building
+   ever deeper values stop. *)
+let rec cap ?(depth = 0) v =
+  match v with
+  | VTuple vs -> if depth >= 4 then VUnknown else VTuple (List.map (cap ~depth:(depth + 1)) vs)
+  | VList vs -> if depth >= 4 then VUnknown else VList (List.map (cap ~depth:(depth + 1)) vs)
+  | v -> v
+
 (* Whether pattern [p] can match value [v] (an unknown part matches). *)
 let rec may_match (p : expr) (v : value) =
   match (p.d, v) with
   | Atom a, VAtom b -> a = b
-  | Atom _, (VTuple _ | VPid _ | VOneOf _ | VData) -> false
+  | Atom _, (VTuple _ | VList _ | VPid _ | VOneOf _ | VData) -> false
   | Tuple ps, VTuple vs -> List.length ps = List.length vs && List.for_all2 may_match ps vs
-  | Tuple _, (VAtom _ | VPid _ | VOneOf _ | VData) -> false
+  | Tuple _, (VAtom _ | VList _ | VPid _ | VOneOf _ | VData) -> false
+  | List ([], _), VList _ -> true  (* the length is not known: [] may match *)
+  | List (_ :: _, _), VList es -> es <> []
+  | List _, (VAtom _ | VTuple _ | VPid _ | VOneOf _) -> false
   | Match (a, b), _ -> may_match a v && may_match b v
   | _ -> true
 
@@ -250,8 +292,15 @@ let rec exec w (c : ctx) (env : env) (e : expr) (s : int) : value * env * int =
       let env, s = seq_effects w c env es s in
       (VData, env, s)
   | List (es, t) ->
-      let env, s = seq_effects w c env (es @ Option.to_list t) s in
-      (VData, env, s)
+      let vs, env, s = values w c env (es @ Option.to_list t) s in
+      let heads, tail = match t with None -> (vs, None) | Some _ -> (List.filteri (fun i _ -> i < List.length es) vs, Some (List.nth vs (List.length es))) in
+      let els =
+        match tail with
+        | None | Some (VList []) -> union [] heads
+        | Some (VList ts) -> union ts heads
+        | Some _ -> union [ VUnknown ] heads
+      in
+      (VList els, env, s)
   | Match (p, rhs) ->
       (match (p.d, rhs.d) with
       | Var x, (Call _ | Remote _) -> Hashtbl.replace w.hints rhs.id x
@@ -354,8 +403,9 @@ let rec exec w (c : ctx) (env : env) (e : expr) (s : int) : value * env * int =
           (fun (env, s) q ->
             match q with
             | Gen (p, src) ->
-                let _, env, s = exec w c env src s in
-                (bind env p VUnknown, s)
+                (* the pattern gets what an element of the list can be *)
+                let v, env, s = exec w c env src s in
+                (bind env p (match v with VList es -> elem es | _ -> VUnknown), s)
             | Filter f ->
                 let _, env, s = exec w c env f s in
                 (env, s))
@@ -411,7 +461,7 @@ and send w c env vd msg vm line s =
     match vd with
     | VPid p -> DPid p
     | VOneOf ps -> DOneOf ps
-    | VData -> DData
+    | VData | VList _ | VNone -> DData
     | VExt -> DExt
     | VAtom a -> DName a
     | _ -> DUnknown
@@ -516,23 +566,41 @@ and enter w c key cs env0 vs s =
       edge c.nfa_ s Eps fr.entry;
       let r = new_state c.nfa_ in
       edge c.nfa_ fr.exit Eps r;
-      (VUnknown, r)
+      let joined = List.map2 (fun a v -> cap (join_two a v)) fr.args vs in
+      if not (List.for_all2 same_value joined fr.args) then (fr.args <- joined; fr.again <- true);
+      (fr.ret, r)
   | None ->
       let entry = new_state c.nfa_ and exit = new_state c.nfa_ in
       edge c.nfa_ s Eps entry;
-      let fr = { key; entry; exit } in
+      let fr = { key; entry; exit; args = vs; ret = VNone; again = false } in
+      let before = c.nfa_.edges in
       c.stack <- fr :: c.stack;
-      let results =
-        List.map
-          (fun cl ->
-            let env = List.fold_left2 (fun env p v -> bind env p v) env0 cl.pats vs in
-            let v, _, s' = body w c env cl.body entry in
-            edge c.nfa_ s' Eps exit;
-            v)
-          cs
+      let rec run k =
+        fr.again <- false;
+        c.nfa_.edges <- before;  (* forget the previous analysis of the body *)
+        let results =
+          List.map
+            (fun cl ->
+              let env = List.fold_left2 (fun env p v -> bind env p v) env0 cl.pats fr.args in
+              let v, _, s' = body w c env cl.body entry in
+              edge c.nfa_ s' Eps exit;
+              v)
+            cs
+        in
+        let ret = cap (List.fold_left join_two fr.ret results) in
+        if not (same_value ret fr.ret) then (fr.ret <- ret; fr.again <- true);
+        if fr.again then
+          if k > 0 then run (k - 1)
+          else begin
+            (* still growing: give up on the values *)
+            fr.args <- List.map (fun _ -> VUnknown) fr.args;
+            fr.ret <- VUnknown;
+            if k = 0 then run (-1)
+          end
       in
+      run 6;
       c.stack <- List.tl c.stack;
-      (join_values results, exit)
+      (fr.ret, exit)
 
 and spawn w c env e args s =
   let vs, env, s = values w c env args s in
@@ -571,8 +639,9 @@ and spawn w c env e args s =
 and participant w site f avs =
   match Hashtbl.find_opt w.by_site site.id with
   | Some p ->
-      (* the same site again: one participant; arguments that differ become unknown *)
-      let widened = List.map2 (fun a b -> if same_value a b then a else VUnknown) p.args avs in
+      (* the same site again: one participant; arguments that differ are
+         joined (pids that differ give one of them) *)
+      let widened = List.map2 (fun a b -> cap (join_two a b)) p.args avs in
       if not (List.for_all2 same_value widened p.args) then (
         p.args <- widened;
         if p.analysed then (p.analysed <- false; Queue.add p w.queue));

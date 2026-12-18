@@ -99,11 +99,14 @@ The translation follows pids, not data:
 
 - `self()`, the result of a spawn, the arguments of spawned functions and of local calls, funs and their captured variables;
 - registered names: `register(a, Pid)` then `a ! m` or `whereis(a) ! m`;
-- **pids passed in messages**: a message keeps its pids, atoms and tuples (`{req, self()}`), and a receive pattern (`{req, From}`) gets them from the messages that can reach it.
+- **pids passed in messages**: a message keeps its pids, atoms, tuples and lists (`{req, self()}`), and a receive pattern (`{req, From}`) gets them from the messages that can reach it;
+- **pids kept in lists**: a list is known by what its elements can be (not by its length): `[P | Ps]` adds P, and `[H | T]`, `[A]`, `X <- L` give an element.
 
 Pids in messages are found by repeating the analysis: each round records the messages sent to known destinations, and the next round's receives match their patterns against them, until nothing changes. When different messages give a pattern variable different pids, the receive is split by sender: in `{get, P} -> P ! Value`, the reply goes back to the client that asked, not to every client. When branches meet with different pids in a variable (an `if`, a `case`, a receive used afterwards), a send to it can go to any of them. Numbers, strings and lists are not processes: a send to them is dropped and listed (it would fail in Erlang).
 
-**Dynamic networks are not supported.** A send whose destination cannot be computed is an error. Examples: a pid kept in a list, a pid argument of an exported function (each exported function is analysed with unknown arguments), a pid argument that differs between the executions of a spawn, or a name that is never registered. To translate such a program, give the processes fixed names with `register`, or pass the pids as arguments, captured variables or in tuples. A message to an exported function that is not a participant is dropped and listed in the header comment.
+Loops follow the values they carry: when a recursive call brings values its body has not seen (a list that grows, a pid that changes), or when its result grows, the body is analysed again with the values joined, until nothing changes. In [chorer/barber.erl](../examples/chorer/barber.erl), the shop keeps the waiting customers in a list it passes to itself, and its replies `finished` and `no_room` go to `customer` or `customer_2`.
+
+**Dynamic networks are not supported.** A send whose destination cannot be computed is an error. Examples: a pid argument of an exported function (each exported function is analysed with unknown arguments), a pid argument that differs between the executions of a spawn, or a name that is never registered. To translate such a program, give the processes fixed names with `register`, or pass the pids as arguments, captured variables or in tuples. A message to an exported function that is not a participant is dropped and listed in the header comment.
 
 ### Control flow
 
