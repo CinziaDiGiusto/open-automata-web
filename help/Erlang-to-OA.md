@@ -98,9 +98,12 @@ A receive pattern is read the same way: `{ping, From}` accepts the tag `ping`. A
 The translation follows pids, not data:
 
 - `self()`, the result of a spawn, the arguments of spawned functions and of local calls, funs and their captured variables;
-- registered names: `register(a, Pid)` then `a ! m` or `whereis(a) ! m`.
+- registered names: `register(a, Pid)` then `a ! m` or `whereis(a) ! m`;
+- **pids passed in messages**: a message keeps its pids, atoms and tuples (`{req, self()}`), and a receive pattern (`{req, From}`) gets them from the messages that can reach it.
 
-**Dynamic networks are not supported.** A send whose destination cannot be computed is an error: a pid received in a message (`{req, From} -> From ! reply`), a pid argument that differs between the executions of a spawn, or a name that is never registered. To translate such a program, give the processes fixed names with `register` or pass the pids as arguments or captured variables. A message to an exported function that is not a participant is dropped and listed in the header comment.
+Pids in messages are found by repeating the analysis: each round records the messages sent to known destinations, and the next round's receives match their patterns against them, until nothing changes. When different messages give a pattern variable different pids, the receive is split by sender: in `{get, P} -> P ! Value`, the reply goes back to the client that asked, not to every client. When branches meet with different pids in a variable (an `if`, a `case`, a receive used afterwards), a send to it can go to any of them. Numbers, strings and lists are not processes: a send to them is dropped and listed (it would fail in Erlang).
+
+**Dynamic networks are not supported.** A send whose destination cannot be computed is an error. Examples: a pid kept in a list, a pid argument of an exported function (each exported function is analysed with unknown arguments), a pid argument that differs between the executions of a spawn, or a name that is never registered. To translate such a program, give the processes fixed names with `register`, or pass the pids as arguments, captured variables or in tuples. A message to an exported function that is not a participant is dropped and listed in the header comment.
 
 ### Control flow
 

@@ -13,7 +13,8 @@
    1. parse      (erl_parse.ml): Erlang text -> syntax tree;
    2. translate: syntax tree -> [result], the open automata. Phase 1
       executes the exported functions and the participants abstractly and
-      builds one ε-automaton per process; phase 2 resolves the
+      builds one ε-automaton per process; it is repeated so that pids sent
+      in messages reach the receives that get them; phase 2 resolves the
       destinations and the receives, and builds the network configuration
       (who sends what to whom); it rejects the programs where the
       destination of a send cannot be computed (no dynamic networks) and
@@ -33,6 +34,9 @@ type value =
   | VExt  (* a process outside the analysis (unused for now) *)
   | VAtom of string
   | VFun of fn
+  | VTuple of value list  (* a tuple: messages carry pids this way *)
+  | VOneOf of int list  (* one of these participants (sorted, at least 2): branches that meet *)
+  | VData  (* certainly not a process: a number, a string, a list... *)
   | VUnknown
 
 and fn =
@@ -50,23 +54,33 @@ let key_of = function
   | VAtom a -> KAtom a
   | VFun (Lambda (e, _, _, _)) -> KFun e.id
   | VFun (Local (f, n)) -> KLocal (f, n)
-  | VUnknown -> KUnk
+  | VTuple _ | VOneOf _ | VData | VUnknown -> KUnk
 
-let same_value a b =
+let rec same_value a b =
   match (a, b) with
   | VFun (Lambda (e1, _, _, _)), VFun (Lambda (e2, _, _, _)) -> e1.id = e2.id
   | VFun (Local (f, n)), VFun (Local (g, m)) -> f = g && n = m
   | VFun _, _ | _, VFun _ -> false
+  | VTuple xs, VTuple ys -> List.length xs = List.length ys && List.for_all2 same_value xs ys
+  | VTuple _, _ | _, VTuple _ -> false
   | _ -> a = b
+
+(* The value a message carries to another process: pids, atoms and tuples
+   of them (funs are not followed; tuples are cut at depth 4). *)
+let rec msg_value ?(depth = 0) = function
+  | VTuple vs when depth < 4 -> VTuple (List.map (msg_value ~depth:(depth + 1)) vs)
+  | (VPid _ | VExt | VAtom _ | VOneOf _ | VData) as v -> v
+  | _ -> VUnknown
 
 (* ------------------------------------------------------------- automata *)
 
-type dest = DPid of int | DExt | DName of string | DUnknown
+type dest = DPid of int | DOneOf of int list | DExt | DName of string | DData | DUnknown
 
 type label =
   | Eps
-  | ASend of dest * string * int  (* destination, message tag, line *)
-  | ARecv of string option  (* tag accepted; None: any message *)
+  | ASend of dest * string * int * value  (* destination, message tag, line, message *)
+  | ARecv of string option * int list option
+      (* tag accepted (None: any message); the senders it is for (None: any) *)
   | A of O.action  (* resolved *)
 
 type nfa = { mutable edges : (int * label * int) list; mutable nstates : int }
@@ -116,6 +130,9 @@ type world = {
   hints : (int, string) Hashtbl.t;  (* spawn site id -> variable bound to its pid *)
   notes : (int * string, unit) Hashtbl.t;  (* reports for the header: line, text *)
   root_notes : (string * int * string, unit) Hashtbl.t;  (* exported function, line, text *)
+  facts : (int, (int * string * value) list) Hashtbl.t;
+      (* the messages each participant can receive (sender, tag, message),
+         from the previous round of the analysis (see translate) *)
 }
 
 let note w line fmt = Printf.ksprintf (fun s -> Hashtbl.replace w.notes (line, s) ()) fmt
@@ -168,29 +185,51 @@ let rec pattern_vars (p : expr) acc =
 
 (* Binds the variables of pattern [p] matched against value [v]. *)
 let rec bind env (p : expr) (v : value) : env =
-  match p.d with
-  | Var "_" -> env
-  | Var x -> if List.mem_assoc x env then env else (x, v) :: env
-  | Match (a, b) -> bind (bind env a v) b v
+  match (p.d, v) with
+  | Var "_", _ -> env
+  | Var x, _ -> if List.mem_assoc x env then env else (x, v) :: env
+  | Match (a, b), _ -> bind (bind env a v) b v
+  | Tuple ps, VTuple vs when List.length ps = List.length vs -> List.fold_left2 bind env ps vs
   | _ -> List.fold_left (fun env x -> if List.mem_assoc x env then env else (x, VUnknown) :: env) env (pattern_vars p [])
 
 (* Joins the environments at the end of branches: a variable keeps its
    value if all branches agree. *)
+let rec join_two a b =
+  if same_value a b then a
+  else
+    match (a, b) with
+    | (VPid _ | VOneOf _), (VPid _ | VOneOf _) ->
+        let ps = function VPid p -> [ p ] | VOneOf ps -> ps | _ -> [] in
+        VOneOf (List.sort_uniq compare (ps a @ ps b))
+    | VTuple xs, VTuple ys when List.length xs = List.length ys -> VTuple (List.map2 join_two xs ys)
+    (* sending to data fails: as a destination, only the processes count *)
+    | VData, ((VPid _ | VOneOf _) as v) | ((VPid _ | VOneOf _) as v), VData -> v
+    | _ -> VUnknown
+
 let join_env (base : env) (envs : env list) : env =
   match envs with
   | [] -> base
   | e0 :: rest ->
       List.filter_map
         (fun (x, v) ->
-          if List.for_all (fun e -> match List.assoc_opt x e with Some v' -> same_value v v' | None -> false) rest
-          then Some (x, v)
-          else if List.for_all (fun e -> List.mem_assoc x e) rest then Some (x, VUnknown)
+          if List.for_all (fun e -> List.mem_assoc x e) rest then
+            Some (x, List.fold_left (fun v e -> join_two v (List.assoc x e)) v rest)
           else None)
         e0
 
+(* Whether pattern [p] can match value [v] (an unknown part matches). *)
+let rec may_match (p : expr) (v : value) =
+  match (p.d, v) with
+  | Atom a, VAtom b -> a = b
+  | Atom _, (VTuple _ | VPid _ | VOneOf _ | VData) -> false
+  | Tuple ps, VTuple vs -> List.length ps = List.length vs && List.for_all2 may_match ps vs
+  | Tuple _, (VAtom _ | VPid _ | VOneOf _ | VData) -> false
+  | Match (a, b), _ -> may_match a v && may_match b v
+  | _ -> true
+
 let join_values = function
   | [] -> VUnknown
-  | v :: vs -> if List.for_all (same_value v) vs then v else VUnknown
+  | v :: vs -> List.fold_left join_two v vs
 
 (* ------------------------------------------------------ abstract execution *)
 
@@ -202,13 +241,17 @@ let rec exec w (c : ctx) (env : env) (e : expr) (s : int) : value * env * int =
   match e.d with
   | Var x -> (Option.value (List.assoc_opt x env) ~default:VUnknown, env, s)
   | Atom a -> (VAtom a, env, s)
-  | Lit | Macro _ -> (VUnknown, env, s)
-  | Tuple es | Op es ->
+  | Lit -> (VData, env, s)
+  | Macro _ -> (VUnknown, env, s)
+  | Tuple es ->
+      let vs, env, s = values w c env es s in
+      (VTuple vs, env, s)
+  | Op es ->
       let env, s = seq_effects w c env es s in
-      (VUnknown, env, s)
+      (VData, env, s)
   | List (es, t) ->
       let env, s = seq_effects w c env (es @ Option.to_list t) s in
-      (VUnknown, env, s)
+      (VData, env, s)
   | Match (p, rhs) ->
       (match (p.d, rhs.d) with
       | Var x, (Call _ | Remote _) -> Hashtbl.replace w.hints rhs.id x
@@ -218,7 +261,7 @@ let rec exec w (c : ctx) (env : env) (e : expr) (s : int) : value * env * int =
   | Send (d, msg) ->
       let vd, env, s = exec w c env d s in
       let vm, env, s = exec w c env msg s in
-      send w c env vd msg e.line s |> fun s -> (vm, env, s)
+      send w c env vd msg vm e.line s |> fun s -> (vm, env, s)
   | Call (callee, args) -> call w c env e callee args s
   | Remote (m, f, args) -> remote w c env e m f args s
   | Fun (name, cs) -> (VFun (Lambda (e, name, cs, env)), env, s)
@@ -231,17 +274,48 @@ let rec exec w (c : ctx) (env : env) (e : expr) (s : int) : value * env * int =
       let v, env, s = exec w c env x s in
       branches w c env (List.map (fun cl -> (cl, s, bind env (List.hd cl.pats) v)) cs)
   | Receive (cs, after) ->
+      (* the messages this process can receive (previous round): a clause
+         whose variables get different values from different messages is
+         split, one arm per value, each for the senders of that value *)
+      let inbox = match c.self with VPid me -> Option.value (Hashtbl.find_opt w.facts me) ~default:[] | _ -> [] in
       let arms =
-        List.map
+        List.concat_map
           (fun cl ->
-            let s' = new_state c.nfa_ in
-            edge c.nfa_ s (ARecv (pattern_tag (List.hd cl.pats))) s';
+            let p = List.hd cl.pats in
+            let tag = pattern_tag p in
             Option.iter
               (fun f ->
                 Hashtbl.replace w.root_notes
                   (f, cl.cline, Printf.sprintf "receive in the process of exported function %s (not a participant): not recorded" f) ())
               c.root;
-            (cl, s', bind env (List.hd cl.pats) VUnknown))
+            let vars = pattern_vars p [] in
+            let bound env' = List.map (fun x -> Option.value (List.assoc_opt x env') ~default:VUnknown) vars in
+            (* groups of (bindings, senders) *)
+            let groups =
+              List.fold_left
+                (fun groups (snd, t, v) ->
+                  if (tag = None || tag = Some t) && may_match p v then
+                    let b = bound (bind env p v) in
+                    match List.partition (fun (b', _) -> List.for_all2 same_value b b') groups with
+                    | [ (_, ss) ], rest -> (b, if List.mem snd ss then ss else snd :: ss) :: rest
+                    | _ -> (b, [ snd ]) :: groups
+                  else groups)
+                [] inbox
+              |> List.rev
+            in
+            let arm senders env' =
+              let s' = new_state c.nfa_ in
+              edge c.nfa_ s (ARecv (tag, senders)) s';
+              (cl, s', env')
+            in
+            match groups with
+            | [] -> [ arm None (bind env p VUnknown) ]
+            | [ (b, _) ] -> [ arm None (List.fold_left2 (fun env x v -> (x, v) :: List.remove_assoc x env) env vars b) ]
+            | gs ->
+                List.map
+                  (fun (b, ss) ->
+                    arm (Some (List.sort compare ss)) (List.fold_left2 (fun env x v -> (x, v) :: List.remove_assoc x env) env vars b))
+                  gs)
           cs
       in
       let arms =
@@ -331,11 +405,13 @@ and branches w c env (arms : (clause * int * env) list) =
   in
   (join_values (List.map fst results), join_env env (List.map snd results), j)
 
-and send w c env vd msg line s =
+and send w c env vd msg vm line s =
   let tag = tag_of env msg in
   let dest =
     match vd with
     | VPid p -> DPid p
+    | VOneOf ps -> DOneOf ps
+    | VData -> DData
     | VExt -> DExt
     | VAtom a -> DName a
     | _ -> DUnknown
@@ -346,7 +422,7 @@ and send w c env vd msg line s =
         (f, line, Printf.sprintf "send of %s in the process of exported function %s (not a participant): not recorded" tag f) ())
     c.root;
   let s' = new_state c.nfa_ in
-  edge c.nfa_ s (ASend (dest, tag, line)) s';
+  edge c.nfa_ s (ASend (dest, tag, line, msg_value vm)) s';
   s'
 
 and call w c env e callee args s =
@@ -391,7 +467,7 @@ and remote w c env e m f args s =
   | VAtom "erlang", VAtom "send" when List.length args >= 2 ->
       let vd, env, s = exec w c env (List.nth args 0) s in
       let vmsg, env, s = exec w c env (List.nth args 1) s in
-      let s = send w c env vd (List.nth args 1) e.line s in
+      let s = send w c env vd (List.nth args 1) vmsg e.line s in
       (vmsg, env, s)
   | VAtom "erlang", VAtom g -> call w c env e { f with d = Atom g } args s
   | VAtom mm, VAtom g when mm = w.m.mname && Hashtbl.mem w.funs (g, List.length args) ->
@@ -470,6 +546,7 @@ and spawn w c env e args s =
     | Fun (name, cs) -> VFun (Lambda (e, name, cs, env))
     | FunRef (None, { d = Atom f; _ }, n) -> VFun (Local (f, n))
     | Match (_, r) -> static r
+    | Tuple es -> VTuple (List.map static es)
     | _ -> VUnknown
   in
   let list_values (a : expr) = match a.d with List (es, None) -> Some (List.map static es) | _ -> None in
@@ -725,7 +802,7 @@ let translate (m : modul) : result =
     (fun (f, n) -> if not (Hashtbl.mem funs (f, n)) then fail "%s/%d is exported but not defined" f n)
     m.exports;
   (* Phase 1, leaving out the exported functions in [skip] *)
-  let run skip =
+  let run facts skip =
     total_states := 0;
     let w =
       {
@@ -738,6 +815,7 @@ let translate (m : modul) : result =
         hints = Hashtbl.create 8;
         notes = Hashtbl.create 8;
         root_notes = Hashtbl.create 8;
+        facts;
       }
     in
     List.iter (fun (f, n) -> if not (List.mem f skip) then analyse_root w (f, n)) m.exports;
@@ -754,11 +832,48 @@ let translate (m : modul) : result =
      with another self() they would make the spawned processes' arguments
      unknown. So analyse again without those roots, until the set is stable
      (at most a few rounds; otherwise keep every root). *)
-  let rec settle skip k =
-    let ((_, _, _, sp) as r) = run skip in
-    if sp = skip then r else if k = 0 then run [] else settle sp (k - 1)
+  let rec settle facts skip k =
+    let ((_, _, _, sp) as r) = run facts skip in
+    if sp = skip then r else if k = 0 then run facts [] else settle facts sp (k - 1)
   in
-  let w, all, spawned, _ = settle [] 4 in
+  (* Pids travel in messages: the messages sent in one round (to a
+     destination that is known) are what the receives of the next round
+     match against, until nothing changes. *)
+  let facts_of (w, all, _, _) =
+    let t = Hashtbl.create 8 in
+    List.iter
+      (fun p ->
+        List.iter
+          (fun (_, l, _) ->
+            match l with
+            | ASend (d, tag, _, v) -> (
+                let rs =
+                  match d with
+                  | DPid q -> [ q ]
+                  | DOneOf qs -> qs
+                  | DName a -> Option.to_list (Hashtbl.find_opt w.registry a)
+                  | _ -> []
+                in
+                List.iter
+                  (fun q ->
+                    let fs = Option.value (Hashtbl.find_opt t q) ~default:[] in
+                    if not (List.mem (p.pid, tag, v) fs) then Hashtbl.replace t q ((p.pid, tag, v) :: fs))
+                  rs)
+            | _ -> ())
+          p.nfa.edges)
+      all;
+    Hashtbl.filter_map_inplace (fun _ fs -> Some (List.sort compare fs)) t;
+    t
+  in
+  let canon t = List.sort compare (Hashtbl.fold (fun k v acc -> (k, v) :: acc) t []) in
+  (* each round starts from the roots left out by the previous one, so that
+     the participants keep their numbers (the facts refer to them) *)
+  let rec rounds facts skip k =
+    let ((_, _, _, sp) as r) = settle facts skip 4 in
+    let facts' = facts_of r in
+    if (canon facts' = canon facts && sp = skip) || k = 0 then r else rounds facts' sp (k - 1)
+  in
+  let w, all, spawned, _ = rounds (Hashtbl.create 1) [] 8 in
   (* participants: the spawned processes, and the exported functions that
      send or receive a message, unless they are also spawned (then the
      spawned process stands for them) *)
@@ -805,7 +920,16 @@ let translate (m : modul) : result =
         outside
           (Printf.sprintf "the process of exported function %s, which neither sends nor receives"
              (Option.value (Hashtbl.find w.parts q).proot ~default:"?"))
+    | DOneOf qs ->
+        (* one of several participants, depending on the branch taken before *)
+        let ks, others = List.partition kept qs in
+        if others <> [] then
+          note w line "%s sends %s to one of several processes, some of which are not participants: those not recorded" p.pname tag;
+        Ok ks
     | DExt -> outside "the process of an exported function"
+    | DData ->
+        note w line "%s sends %s to a value that is not a process (the send would fail): not recorded" p.pname tag;
+        Ok []
     | DName a -> (
         match Hashtbl.find_opt w.registry a with
         | Some q when kept q -> Ok [ q ]
@@ -827,7 +951,7 @@ let translate (m : modul) : result =
         List.concat_map
           (fun (s, l, t) ->
             match l with
-            | ASend (d, tag, line) -> (
+            | ASend (d, tag, line, _) -> (
                 match resolve p (d, tag, line) with
                 | Ok [] -> [ (s, Eps, t) ]
                 | Ok rs ->
@@ -883,10 +1007,12 @@ let translate (m : modul) : result =
           match l with
           | Eps -> [ (s, None, t) ]
           | A a -> [ (s, Some a, t) ]
-          | ARecv tag ->
+          | ARecv (tag, senders) ->
               List.filter_map
                 (fun (snd, m) ->
-                  if tag = None || tag = Some m then Some (s, Some (O.Recv (name snd, m)), t) else None)
+                  if (tag = None || tag = Some m) && (senders = None || List.mem snd (Option.get senders)) then
+                    Some (s, Some (O.Recv (name snd, m)), t)
+                  else None)
                 inc
           | ASend _ -> assert false)
         p.nfa.edges

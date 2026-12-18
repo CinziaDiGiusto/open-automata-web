@@ -150,8 +150,9 @@ let () =
   |> List.iter (fun f ->
          (* the others send to themselves or to processes that cannot be determined *)
          let static =
-           [ "async"; "conditional"; "customer"; "foo1"; "foo3"; "foo4"; "foo5"; "foo7"; "foo8"; "forloop"; "funcall";
-             "pass"; "purchase"; "tictacloop"; "tictacstop"; "trick"; "trick2" ]
+           [ "account"; "airline"; "async"; "cauder_airline"; "conditional"; "customer"; "dining"; "foo1"; "foo3"; "foo4";
+             "foo5"; "foo7"; "foo8"; "forloop"; "funcall"; "ifcases"; "meViolation"; "pass"; "ping"; "producer";
+             "purchase"; "serverclient"; "spawn"; "tictacloop"; "tictacstop"; "trick"; "trick2" ]
          in
          let ok = List.mem (Filename.chop_suffix f ".erl") static in
          match erl_file ("chorer/" ^ f) with
@@ -168,19 +169,29 @@ let () =
   let undetermined src sub =
     match Oa_core.erl_to_oa src with _ -> false | exception Failure m -> contains m sub && contains m "dynamic networks"
   in
-  check "reply to a pid received in a message"
-    (undetermined
-       "-module(m).\n-export([main/0]).\nmain() ->\n  S = spawn(fun () -> receive {req, From} -> From ! ok end end),\n  S ! {req, self()},\n  receive ok -> ok end.\n"
-       "line 4: s sends ok to a process that cannot be determined");
+  check "a pid that cannot be followed (argument of an exported function)"
+    (undetermined "-module(m).\n-export([main/0, f/1]).\nmain() -> receive _ -> ok end.\nf(P) -> P ! hi.\n"
+       "line 4: f sends hi to a process that cannot be determined");
   check "send to an unregistered name"
     (undetermined "-module(m).\n-export([main/0]).\nmain() ->\n  nobody ! hi.\n" "line 4: main sends hi to a process that cannot be determined (no process is registered as nobody)");
-  check "chorer/ping.erl is rejected"
-    (match erl_file "chorer/ping.erl" with _ -> false | exception Failure m -> contains m "line 25: pong sends kill to a process that cannot be determined");
+  (* pids passed in messages are followed: the network stays static *)
+  let reply =
+    Oa_core.erl_to_oa
+      "-module(m).\n-export([main/0]).\nmain() ->\n  S = spawn(fun () -> receive {req, From} -> From ! ok end end),\n  S ! {req, self()},\n  receive ok -> ok end.\n"
+  in
+  check "reply to a pid received in a message" (has_line reply "#   s -> main: ok" && has_line reply "s1 -> s2 : main!ok");
+  let ctr = erl_file "counter.erl" in
+  check "counter.erl: the partner comes in a message" (has_line ctr "#   start -> main: msg" && has_line ctr "#   main -> start: msg, partner");
+  let acc = erl_file "chorer/account.erl" in
+  check "account: the reply goes back to the client that asked"
+    (has_line acc "s0 -> s1 : client?get" && has_line acc "s1 -> s3 : client!msg"
+    && has_line acc "s0 -> s2 : client_2?get" && has_line acc "s2 -> s3 : client_2!msg");
+  let ifc = erl_file "chorer/ifcases.erl" in
+  check "ifcases: a pid from one of several branches" (has_line ifc "#   a -> b: msg" && has_line ifc "#   a -> c: msg");
+  check "send to data is dropped"
+    (contains (Oa_core.erl_to_oa "-module(m).\n-export([main/0]).\nmain() ->\n  X = 3,\n  X ! hi,\n  receive _ -> ok end.\n")
+       "sends hi to a value that is not a process (the send would fail): not recorded");
   (* a process that sends to itself is rejected *)
-  check "chorer/unknown.erl sends to itself"
-    (match erl_file "chorer/unknown.erl" with
-    | _ -> false
-    | exception Failure m -> contains m "line 13: main sends msg to itself");
   check "all self-sends are listed"
     (match Oa_core.erl_to_oa "-module(m).\n-export([main/0]).\nmain() ->\n  self() ! a,\n  self() ! b.\n" with
     | _ -> false
